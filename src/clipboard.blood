@@ -1,7 +1,8 @@
 namespace bloody
 
 // Clipboard: registro interno sempre aggiornato, OSC 52 in scrittura e
-// fallback a processi esterni con argomenti separati (mai stringhe shell).
+// lettura, fallback a processi esterni con argomenti separati (mai stringhe
+// shell).
 
 pub struct ClipboardCmd {
     pub program: str
@@ -33,6 +34,121 @@ pub fn Clipboard.get(c: Clipboard) -> str {
 pub fn osc52_sequence(text: str) -> str {
     let encoded = std.enc.base64_str(std.bytes.of_str(text), std.enc.Base64.Standard)
     "\x1b]52;c;${encoded}\x07"
+}
+
+pub fn osc52_query_sequence() -> str {
+    "\x1b]52;c;?\x07"
+}
+
+priv fn find_opt(s: str, needle: str, from: u64) -> Option<u64> {
+    let at = try { s.find_from(needle, from)? } catch { _ => return .None }
+    .Some(at)
+}
+
+priv fn osc52_start(s: str, from: u64) -> Option<u64> {
+    find_opt(s, "\x1b]52;", from)
+}
+
+priv fn osc52_bounds_at(s: str, marker: u64) -> Option<(u64, u64, u64)> {
+    let after = marker + 5
+    if after > s.len() { return .None }
+    let semi = match find_opt(s.clone(), ";", after) {
+        .Some(at) => at
+        .None => return .None
+    }
+    let pstart = semi + 1
+    let bel = find_opt(s.clone(), "\x07", pstart)
+    let st = find_opt(s.clone(), "\x1b\\", pstart)
+    let payload_end = 0u64
+    let seq_end = 0u64
+    let found = false
+    if bel is .Some(bpos) {
+        payload_end = bpos
+        seq_end = bpos + 1
+        found = true
+    }
+    if st is .Some(epos) {
+        if !found || epos < payload_end {
+            payload_end = epos
+            seq_end = epos + 2
+            found = true
+        }
+    }
+    if !found { return .None }
+    .Some((pstart, payload_end, seq_end))
+}
+
+pub fn parse_osc52_response(input: str) -> Option<str> {
+    let marker = osc52_start(input.clone(), 0)
+    let at = match marker {
+        .Some(m) => m
+        .None => return .None
+    }
+    let bounds = osc52_bounds_at(input.clone(), at)
+    let (pstart, pend, _) = match bounds {
+        .Some(b) => b
+        .None => return .None
+    }
+    let payload = input[pstart..pend].clone()
+    if payload == "?" { return .None }
+    let decoded = try { std.enc.base64_decode_vec(std.bytes.of_str(payload), std.enc.Base64.Standard)? } catch { _ => return .None }
+    let text = try { std.text.from_utf8(decoded)? } catch { _ => return .None }
+    .Some(text)
+}
+
+pub fn strip_osc52_responses(input: str) -> str {
+    let out = ""
+    let i = 0u64
+    while i < input.len() {
+        let found = osc52_start(input.clone(), i)
+        match found {
+            .Some(marker) => {
+                let bounds = osc52_bounds_at(input.clone(), marker)
+                match bounds {
+                    .Some(b) => {
+                        if marker > i { out.push(input[i..marker].clone()) }
+                        i = b.2
+                    }
+                    .None => {
+                        out.push(input[i..input.len()].clone())
+                        i = input.len()
+                    }
+                }
+            }
+            .None => {
+                out.push(input[i..input.len()].clone())
+                i = input.len()
+            }
+        }
+    }
+    out
+}
+
+// Ask the terminal for the selection; parse the OSC 52 reply from stdin.
+pub fn read_osc52(timeout_ms: i32) -> Option<str> needs { std.sys.Stdio, std.os.Libc } {
+    let wrote = try {
+        std.sys.Stdio.write_out(std.bytes.of_str(osc52_query_sequence()))?
+        true
+    } catch { _ => false }
+    if !wrote { return .None }
+    let status = std.os.term_poll(0, std.os.POLLIN, timeout_ms)
+    if status <= 0 || status == -std.os.EINTR { return .None }
+    let bytes = std.bytes.Bytes.new()
+    loop {
+        let n = try { std.sys.Stdio.read_in(mut bytes)? } catch { _ => break }
+        if n == 0 { break }
+        let sofar = bytes.to_str() ?? ""
+        let marker = osc52_start(sofar.clone(), 0)
+        let complete = match marker {
+            .Some(m) => osc52_bounds_at(sofar.clone(), m) is .Some(_)
+            .None => false
+        }
+        if complete { break }
+        let more = std.os.term_poll(0, std.os.POLLIN, 15)
+        if more <= 0 || more == -std.os.EINTR { break }
+    }
+    let input = bytes.to_str() ?? ""
+    parse_osc52_response(input)
 }
 
 priv fn write_osc52(text: str) -> bool needs { std.sys.Stdio } {
@@ -142,7 +258,6 @@ pub fn Clipboard.yank(mut c: Clipboard, text: str) -> bool needs { std.sys.Stdio
 pub fn Clipboard.paste(mut c: Clipboard) -> str needs { std.sys.Process } {
     let got = paste_system()
     if got is .Some(pair) {
-        if pair.0.is_empty() { c.backend = "internal"; c.last_ok = c.register.len() > 0; return c.register.clone() }
         c.register = pair.0.clone()
         c.backend = pair.1
         c.last_ok = true
@@ -151,4 +266,25 @@ pub fn Clipboard.paste(mut c: Clipboard) -> str needs { std.sys.Process } {
     c.backend = "internal"
     c.last_ok = c.register.len() > 0
     c.register.clone()
+}
+
+// Prefer the terminal's OSC 52 reply; if it is missing or empty, fall back to
+// system processes and finally to the internal register.
+pub fn Clipboard.paste_with_osc52(mut c: Clipboard, osc52: Option<str>) -> str needs { std.sys.Process } {
+    match osc52 {
+        .Some(text) => {
+            if !text.is_empty() {
+                c.register = text.clone()
+                c.backend = "osc52"
+                c.last_ok = true
+                return text.clone()
+            }
+        }
+        .None => {}
+    }
+    Clipboard.paste(mut c)
+}
+
+pub fn Clipboard.yank_status(c: Clipboard) -> str {
+    if c.last_ok { "yank: ${c.backend}" } else { "yank: internal (no system clipboard)" }
 }

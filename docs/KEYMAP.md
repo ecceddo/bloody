@@ -20,7 +20,7 @@ Out of scope = not implemented, not documented.
 | `d` `y` `c` + motion | operator on motion (`dG`/`yG`/`cG` extend to end of file) |
 | `diw` `ciw` `yiw` | delete / change / yank the word (or whitespace run) under the cursor |
 | `di<char>` `ci<char>` `yi<char>` | delete / change / yank inside the innermost enclosing delimiter pair on the current line; any delimiter character works (`()`, `[]`, `{}`, `<>`, quotes, or any same-character pair) |
-| `p` `P` | paste after / before |
+| `p` `P` | paste after / before (reads OSC 52, then system-process fallback, then internal register) |
 | `u` `Ctrl-R` | undo / redo (full snapshot: text, cursors, register, dirty, mode, anchor; history per buffer, survives pane switches and `:home` while cached; each `Enter` in Insert ends a step, so undo/redo move one typed line at a time) |
 | `/` | search prompt (overlay); all matches stay highlighted in every pane (hlsearch, smartcase) |
 | `n` `N` | next / previous search match (wraps) |

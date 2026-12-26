@@ -10,10 +10,6 @@ Solo problemi e gap reali. Il comportamento che funziona sta in
   (esiste solo il builder `did_change_frame`, testato) e
   goto-definition è assente (nessuna richiesta/risposta definition
   nel loop).
-- **Clipboard**: `p`/`P` usano solo il registro interno. La lettura
-  della clipboard di sistema (`Clipboard.paste` via fallback processo)
-  esiste ma non è chiamata dall'editor; nessuna lettura della risposta
-  OSC52 da stdin. Il paste da terminale passa dal bracketed paste.
 - **Markdown heading**: `is_markdown_path`, `highlight_markdown_line`
   e `highlight_document_line` esistono e sono testate, ma
   `highlight_buffer` in `main.blood` chiama ancora `highlight_lines`

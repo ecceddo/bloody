@@ -663,7 +663,25 @@ pub fn App.sync_clipboard(mut app: App) needs { std.sys.Stdio, std.sys.Process }
     if reg != app.last_reg && !reg.is_empty() {
         let _ = app.clipboard.yank(reg.clone())
         app.last_reg = reg
-        app.editor.message = "yank: ${app.clipboard.backend}"
+        app.editor.message = Clipboard.yank_status(app.clipboard)
+    }
+}
+
+pub fn App.prepare_paste(mut app: App, osc52: Option<str>) needs { std.sys.Process } {
+    let text = app.clipboard.paste_with_osc52(osc52)
+    let backend = app.clipboard.backend.clone()
+    if backend != "internal" && !text.is_empty() {
+        if app.editor.buffer.register != text {
+            app.editor.buffer.register = text.clone()
+            app.editor.buffer.register_linewise = false
+            app.editor.buffer.register_block = false
+        }
+        app.last_reg = app.editor.buffer.register.clone()
+        app.editor.message = "paste: ${backend}"
+    } else if text.is_empty() {
+        app.editor.message = "paste: clipboard empty"
+    } else {
+        app.editor.message = "paste: internal"
     }
 }
 
@@ -683,7 +701,7 @@ pub fn App.apply_paste(mut app: App, text: str) {
     App.propagate_live(mut app)
 }
 
-pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.os.Libc } {
     // Ctrl-W prefix (split pane)
     if app.ctrl_w {
         app.ctrl_w = false
@@ -832,6 +850,9 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     }
     if app.editor.mode is .Normal && key == "H" { app.editor.last_cmd = "H"; App.cycle_buffer(mut app, -1); return }
     if app.editor.mode is .Normal && key == "L" { app.editor.last_cmd = "L"; App.cycle_buffer(mut app, 1); return }
+    if app.editor.mode is .Normal && app.editor.pending.is_empty() && (key == "p" || key == "P") {
+        App.prepare_paste(mut app, read_osc52(80))
+    }
     Editor.handle(mut app.editor, key)
     App.propagate_live(mut app)
     App.sync_clipboard(mut app)
@@ -1234,7 +1255,7 @@ priv fn read_events(wait: i32) -> Vec<batatui.Event> needs { std.sys.Stdio, std.
             input.ends_with("\x1bO") ||
             (input.contains("\x1b[200~") && !input.contains("\x1b[201~"))
         if !incomplete || bytes.len() > 1048576 || std.os.term_poll(0, std.os.POLLIN, 25) <= 0 {
-            return batatui.decode_events(input)
+            return batatui.decode_events(strip_osc52_responses(input))
         }
     }
 }
@@ -1904,6 +1925,24 @@ test "mouse click focuses pane and places cursor, wheel scrolls pane" {
     App.handle_mouse(mut app, 65, 10, 5, false)
     let st = app.views.get_cloned(0) ?? ViewState.new()
     assert st.scroll == 3
+}
+
+test "bracketed paste inserts text in insert mode only" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("t.txt"), "ab")
+    App.apply_paste(mut app, "XY")
+    assert Buffer.text(app.editor.buffer) == "ab"
+    assert app.editor.message == "paste: enter Insert (i) to paste"
+    Editor.handle(mut app.editor, "i")
+    App.apply_paste(mut app, "X\nY\r\nZ")
+    assert app.editor.mode == .Insert
+    assert Buffer.text(app.editor.buffer) == "X\nY\nZab"
 }
 
 test "mouse click maps wide characters to their cells" {

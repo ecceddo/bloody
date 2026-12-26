@@ -3,6 +3,19 @@ namespace bloody
 test "clipboard osc52 sequence encodes text as base64" {
     assert osc52_sequence("hi") == "\x1b]52;c;aGk=\x07"
     assert osc52_sequence("") == "\x1b]52;c;\x07"
+    assert osc52_query_sequence() == "\x1b]52;c;?\x07"
+}
+
+test "clipboard osc52 responses parse BEL and ST forms" {
+    assert parse_osc52_response("\x1b]52;c;aGk=\x07") == .Some("hi")
+    assert parse_osc52_response("\x1b]52;c;aGk=\x1b\\") == .Some("hi")
+    assert parse_osc52_response(osc52_sequence("ciao")) == .Some("ciao")
+    assert parse_osc52_response("\x1b]52;;aGk=\x07") == .Some("hi")
+    assert parse_osc52_response("\x1b]52;c;?\x07") == .None
+    assert parse_osc52_response("\x1b]52;c;aGk=") == .None
+    assert parse_osc52_response("\x1b]52;c;!!!\x07") == .None
+    assert strip_osc52_responses("a\x1b]52;c;aGk=\x07b") == "ab"
+    assert strip_osc52_responses("abc") == "abc"
 }
 
 test "clipboard internal register always survives yank" {
@@ -63,5 +76,55 @@ test "clipboard paste falls back to internal register without system clipboard" 
         let pasted = Clipboard.paste(mut c)
         assert pasted == "registro interno"
         assert c.backend == "internal"
+    }
+}
+
+test "clipboard paste prefers osc52 reply then falls back" {
+    let c = Clipboard.new()
+    provide { FailingProcess } {
+        let pasted = Clipboard.paste_with_osc52(mut c, .Some("da osc52"))
+        assert pasted == "da osc52"
+        assert c.register == "da osc52"
+        assert c.backend == "osc52"
+        assert c.last_ok
+        let empty = Clipboard.paste_with_osc52(mut c, .Some(""))
+        assert empty == "da osc52"
+        assert c.backend == "internal"
+        c.last_ok = false
+        assert Clipboard.yank_status(c) == "yank: internal (no system clipboard)"
+        c.last_ok = true
+        c.backend = "osc52"
+        assert Clipboard.yank_status(c) == "yank: osc52"
+    }
+}
+
+test "paste adopts system text and keeps internal linewise flags" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("t.txt"), "abc")
+    app.editor.buffer.register = "line\n"
+    app.editor.buffer.register_linewise = true
+    provide { FailingProcess } {
+        App.prepare_paste(mut app, .Some("XY"))
+        assert app.editor.buffer.register == "XY"
+        assert !app.editor.buffer.register_linewise
+        assert !app.editor.buffer.register_block
+        assert app.clipboard.backend == "osc52"
+        assert app.last_reg == "XY"
+        assert app.editor.message == "paste: osc52"
+        Editor.handle(mut app.editor, "p")
+        assert Buffer.text(app.editor.buffer) == "aXYbc"
+
+        app.editor.buffer.register = "line\n"
+        app.editor.buffer.register_linewise = true
+        App.prepare_paste(mut app, .None)
+        assert app.clipboard.backend == "internal"
+        assert app.editor.buffer.register_linewise
+        assert app.editor.message == "paste: internal"
     }
 }

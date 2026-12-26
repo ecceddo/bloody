@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 176 unit tests
+blood test                # 180 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -114,10 +114,12 @@ wired yet (see `ISSUES.md`).
 ## Clipboard
 
 Yank writes the internal register first, then tries OSC 52 and falls back to
-system processes (`pbcopy`, `wl-copy`, `xclip`/`xsel`). `p` / `P` paste from
-the internal register only; terminal paste in Insert uses bracketed paste.
-Reading the system clipboard is available in `Clipboard.paste` but is not
-wired to `p`/`P` yet, and OSC 52 responses are not read (see `ISSUES.md`).
+system processes (`pbcopy`, `wl-copy`, `xclip`/`xsel`); the status line shows
+the backend, or `yank: internal (no system clipboard)` when none worked.
+`p` / `P` query OSC 52, then fall back to system processes and finally to the
+internal register; system text replaces the register as charwise and keeps
+linewise/block flags only when it matches the yanked text. Terminal paste in
+Insert uses bracketed paste at every cursor.
 
 ## Layout
 
