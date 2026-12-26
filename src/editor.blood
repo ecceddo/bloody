@@ -506,6 +506,17 @@ priv fn visual_pair(e: Editor, cur: Cursor) -> (Cursor, Cursor) {
     (lo, hi)
 }
 
+priv fn block_line_cursors(lines: Vec<str>, r0: u64, r1: u64, col: u64) -> Vec<Cursor> {
+    let cs: Vec<Cursor> = []
+    for r in r0..=r1 {
+        if r >= lines.len() { break }
+        let l = lines[r].clone()
+        let c = l.floor_char_boundary(if col > l.len() { l.len() } else { col })
+        cs.push(Cursor { row: r, col: c })
+    }
+    cs
+}
+
 priv fn handle_visual(mut e: Editor, key: str) {
     e.last_cmd = ""
     if key == "u" {
@@ -573,7 +584,14 @@ priv fn handle_visual(mut e: Editor, key: str) {
         Editor.push_undo(mut e)
         let cur = Buffer.primary_cursor(e.buffer)
         if e.mode is .VisualBlock {
+            let r0 = if e.anchor.row < cur.row { e.anchor.row } else { cur.row }
+            let r1 = if e.anchor.row < cur.row { cur.row } else { e.anchor.row }
+            let col = if e.anchor.col < cur.col { e.anchor.col } else { cur.col }
             Buffer.delete_block(mut e.buffer, e.anchor, cur)
+            // Neovim-style block change: one cursor per selected line at the
+            // left edge of the deleted block, so typing applies to every line.
+            let cs: Vec<Cursor> = block_line_cursors(e.buffer.lines.clone(), r0, r1, col)
+            if cs.len() > 0 { e.buffer.cursors = move cs }
         } else {
             let (lo, hi) = visual_pair(e, cur)
             Buffer.delete_range(mut e.buffer, lo, hi)
@@ -586,13 +604,7 @@ priv fn handle_visual(mut e: Editor, key: str) {
         let r0 = if e.anchor.row < cur.row { e.anchor.row } else { cur.row }
         let r1 = if e.anchor.row < cur.row { cur.row } else { e.anchor.row }
         let col = if e.anchor.col < cur.col { e.anchor.col } else { cur.col }
-        let cs: Vec<Cursor> = []
-        for r in r0..=r1 {
-            if r >= e.buffer.lines.len() { break }
-            let l = e.buffer.lines[r].clone()
-            let c = l.floor_char_boundary(if col > l.len() { l.len() } else { col })
-            cs.push(Cursor { row: r, col: c })
-        }
+        let cs: Vec<Cursor> = block_line_cursors(e.buffer.lines.clone(), r0, r1, col)
         if cs.len() > 0 {
             Editor.push_undo(mut e)
             e.buffer.cursors = move cs

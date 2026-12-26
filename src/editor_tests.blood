@@ -183,6 +183,41 @@ test "visual-block I inserts on every selected line" {
     assert e.buffer.lines[2] == "cXc"
 }
 
+test "visual-block c deletes the block and types on every line" {
+    let e = Editor.from_text(.Some("v.txt"), "abcd\n1234\nwxyz")
+    e.mode = .VisualBlock
+    e.anchor = Cursor { row: 0, col: 1 }
+    e.buffer.cursors[0] = Cursor { row: 2, col: 2 }
+    Editor.handle(mut e, "c")
+    assert e.mode == .Insert
+    assert Buffer.cursor_count(e.buffer) == 3
+    assert Buffer.text(e.buffer) == "ad\n14\nwz"
+    assert e.buffer.register == "bc\n23\nxy"
+    feed(mut e, "XY")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "aXYd\n1XY4\nwXYz"
+    assert Buffer.cursor_count(e.buffer) == 1
+}
+
+test "visual-block c short lines upward selection and undo" {
+    let e = Editor.from_text(.Some("v.txt"), "aaaa\nb\ncccc")
+    e.mode = .VisualBlock
+    e.anchor = Cursor { row: 2, col: 1 }
+    e.buffer.cursors[0] = Cursor { row: 0, col: 2 }
+    Editor.handle(mut e, "c")
+    assert e.mode == .Insert
+    assert Buffer.cursor_count(e.buffer) == 3
+    assert Buffer.text(e.buffer) == "aa\nb\ncc"
+    feed(mut e, "X")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "aXa\nbX\ncXc"
+    Editor.handle(mut e, "u")
+    assert e.mode == .VisualBlock
+    assert e.anchor == Cursor { row: 2, col: 1 }
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 2 }
+    assert Buffer.text(e.buffer) == "aaaa\nb\ncccc"
+}
+
 test "undo after visual block edit restores selection and redo reapplies" {
     let e = Editor.from_text(.Some("v.txt"), "one\ntwo\nthree")
     e.mode = .VisualBlock

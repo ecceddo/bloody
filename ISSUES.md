@@ -24,9 +24,6 @@ Solo problemi e gap reali. Il comportamento che funziona sta in
   della clipboard di sistema (`Clipboard.paste` via fallback processo)
   esiste ma non è chiamata dall'editor; nessuna lettura della risposta
   OSC52 da stdin. Il paste da terminale passa dal bracketed paste.
-- **Visual-Block `c`**: cancella il blocco e inserisce solo
-  all'angolo in alto a sinistra. In Neovim il testo scritto va su
-  ogni riga selezionata, come `I` dopo la cancellazione.
 - **Markdown heading**: `is_markdown_path`, `highlight_markdown_line`
   e `highlight_document_line` esistono e sono testate, ma
   `highlight_buffer` in `main.blood` chiama ancora `highlight_lines`

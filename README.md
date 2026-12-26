@@ -29,7 +29,8 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
   `E: unsaved changes (use :w to save or :q! to discard)`.
   `:q!` / `:qa!` force-quit and discard. `:wq` quits only if the save succeeds.
 - Visual: `v` (char), `V` (line), `Ctrl-V` (block, `I` inserts on every selected
-  line). Undo (`u`) and redo (`Ctrl-R`) restore the pre-edit state exactly,
+  line; `c` deletes the block and inserts on every selected line). Undo (`u`)
+  and redo (`Ctrl-R`) restore the pre-edit state exactly,
   including mode and selection anchor — also when pressed inside Visual.
 - `G` lands at the start of the last line; operators with `G` (`dG`, …) still
   extend to the end of the file.
