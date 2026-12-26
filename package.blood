@@ -10,5 +10,6 @@ Package {
         Dep { name: "walk", source: .Blood, caps: [.Fs, .Env, .Process], allow_ffi: true }
         Dep { name: "syntax", source: .Blood }
         Dep { name: "jsonrpc", source: .Blood }
+        Dep { name: "regex", source: .Blood }
     ]
 }

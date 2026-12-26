@@ -14,9 +14,6 @@ Solo problemi e gap reali. Il comportamento che funziona sta in
   e `highlight_document_line` esistono e sono testate, ma
   `highlight_buffer` in `main.blood` chiama ancora `highlight_lines`
   diretto: in app il Markdown resta plain, senza enfasi heading.
-- **Ricerca `/`**: solo substring smartcase, niente regex. Non
-  esiste `:nohlsearch` (`Esc` spegne l'evidenziazione, `n`/`N` la
-  riaccendono).
 - **Multi-cursor**: `Buffer.add_cursor_below/above` sono
   implementati e testati, ma in v0.1 non hanno un tasto di default.
   L'unico percorso multi-cursore è `I` in Visual-Block.

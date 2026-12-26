@@ -37,6 +37,9 @@ pub struct App {
     pub body_area: batatui.Rect = batatui.Rect {}
     pub name_input: str = ""
     pub search_input: str = ""
+    pub search_origin: Cursor = Cursor { row: 0, col: 0 }
+    pub search_saved: str = ""
+    pub search_saved_hl: bool = true
     pub next_key: u64 = 1
     pub mouse_drag: bool = false
 }
@@ -610,10 +613,19 @@ pub fn App.quit_blocked(mut app: App) -> bool {
     false
 }
 
+pub fn App.handle_search_cmd(mut app: App, cmd: str) -> bool {
+    if cmd == "nohlsearch" || cmd == "noh" {
+        app.editor.hlsearch = false
+        return true
+    }
+    false
+}
+
 pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     let cmd = app.cmdline.trim().clone()
     app.cmdline = ""
     app.editor.overlay = if app.editor.has_file { .None } else { .Dashboard }
+    if App.handle_search_cmd(mut app, cmd.clone()) { return }
     if cmd == "q" {
         App.pane_quit(mut app, false)
         return
@@ -701,6 +713,71 @@ pub fn App.apply_paste(mut app: App, text: str) {
     App.propagate_live(mut app)
 }
 
+pub fn App.open_search(mut app: App) {
+    app.editor.overlay = .Search
+    app.search_input = ""
+    app.search_origin = Buffer.primary_cursor(app.editor.buffer)
+    app.search_saved = app.editor.search.clone()
+    app.search_saved_hl = app.editor.hlsearch
+    app.editor.message = ""
+    let _ = Editor.search_preview(mut app.editor, "", app.search_origin)
+}
+
+pub fn App.search_prompt_key(mut app: App, key: str) {
+    if key == "\x1b" {
+        app.editor.overlay = .None
+        app.search_input = ""
+        app.editor.search = app.search_saved.clone()
+        app.editor.hlsearch = app.search_saved_hl
+        Buffer.set_cursor(mut app.editor.buffer, app.search_origin.row, app.search_origin.col)
+        app.editor.message = ""
+        return
+    }
+    if key == "\r" || key == "\n" {
+        let pat = app.search_input.clone()
+        app.search_input = ""
+        app.editor.overlay = .None
+        if pat.is_empty() {
+            app.editor.search = app.search_saved.clone()
+            if app.editor.search.is_empty() {
+                app.editor.hlsearch = app.search_saved_hl
+            } else {
+                app.editor.hlsearch = true
+            }
+            Editor.search_jump(mut app.editor, true)
+            return
+        }
+        let status = Editor.search_preview(mut app.editor, pat.clone(), app.search_origin)
+        if status == "invalid" {
+            let err = app.editor.message.clone()
+            app.editor.search = app.search_saved.clone()
+            app.editor.hlsearch = app.search_saved_hl
+            Buffer.set_cursor(mut app.editor.buffer, app.search_origin.row, app.search_origin.col)
+            app.editor.message = err
+            return
+        }
+        app.editor.search = pat.clone()
+        app.editor.hlsearch = true
+        if status == "notfound" {
+            app.editor.message = "E: pattern not found: ${pat}"
+        } else {
+            app.editor.message = ""
+        }
+        return
+    }
+    if key == "\x7f" {
+        if app.search_input.len() > 0 {
+            app.search_input = drop_last_grapheme(app.search_input.clone())
+            let _ = Editor.search_preview(mut app.editor, app.search_input.clone(), app.search_origin)
+        }
+        return
+    }
+    if key.len() > 0 && key.byte(0) >= 32 {
+        app.search_input.push(key.clone())
+        let _ = Editor.search_preview(mut app.editor, app.search_input.clone(), app.search_origin)
+    }
+}
+
 pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.os.Libc } {
     // Ctrl-W prefix (split pane)
     if app.ctrl_w {
@@ -764,25 +841,7 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
         return
     }
     if app.editor.overlay is .Search {
-        if key == "\x1b" {
-            app.editor.overlay = .None
-            app.search_input = ""
-            return
-        }
-        if key == "\r" || key == "\n" {
-            app.editor.search = app.search_input.clone()
-            app.search_input = ""
-            app.editor.overlay = .None
-            Editor.search_jump(mut app.editor, true)
-            return
-        }
-        if key == "\x7f" {
-            if app.search_input.len() > 0 {
-                app.search_input = drop_last_grapheme(app.search_input.clone())
-            }
-            return
-        }
-        if key.len() > 0 && key.byte(0) >= 32 { app.search_input.push(key.clone()) }
+        App.search_prompt_key(mut app, key)
         return
     }
     if app.editor.overlay is .Cmdline {
@@ -838,8 +897,7 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     if key == "\x17" { app.ctrl_w = true; return }
     if key == "f" && app.editor.mode is .Normal { App.open_picker(mut app); return }
     if key == "/" && !(app.editor.mode is .Insert) {
-        app.editor.overlay = .Search
-        app.search_input = ""
+        App.open_search(mut app)
         return
     }
     if key == ":" && app.editor.mode is .Normal {
@@ -1925,6 +1983,81 @@ test "mouse click focuses pane and places cursor, wheel scrolls pane" {
     App.handle_mouse(mut app, 65, 10, 5, false)
     let st = app.views.get_cloned(0) ?? ViewState.new()
     assert st.scroll == 3
+}
+
+test "live search prompt previews, cancels and commits" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("t.txt"), "ciao casa\nCIAO ciao")
+    app.editor.search = "old"
+    app.editor.hlsearch = false
+    App.open_search(mut app)
+    assert app.editor.overlay is .Search
+    assert app.search_saved == "old"
+    assert app.search_saved_hl == false
+    assert app.editor.search == ""
+    assert !app.editor.hlsearch
+    App.search_prompt_key(mut app, "c")
+    assert app.search_input == "c"
+    assert app.editor.search == "c"
+    assert app.editor.hlsearch
+    assert app.editor.buffer.cursors[0] == Cursor { row: 0, col: 5 }
+    App.search_prompt_key(mut app, "i")
+    assert app.search_input == "ci"
+    assert app.editor.buffer.cursors[0] == Cursor { row: 1, col: 0 }
+    App.search_prompt_key(mut app, "\x7f")
+    assert app.search_input == "c"
+    assert app.editor.buffer.cursors[0] == Cursor { row: 0, col: 5 }
+    App.search_prompt_key(mut app, "\x1b")
+    assert app.editor.overlay is .None
+    assert app.search_input == ""
+    assert app.editor.search == "old"
+    assert !app.editor.hlsearch
+    assert app.editor.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    assert app.editor.message == ""
+
+    App.open_search(mut app)
+    App.search_prompt_key(mut app, "c")
+    App.search_prompt_key(mut app, "i")
+    App.search_prompt_key(mut app, "\r")
+    assert app.editor.overlay is .None
+    assert app.editor.search == "ci"
+    assert app.editor.hlsearch
+    assert app.editor.buffer.cursors[0] == Cursor { row: 1, col: 0 }
+
+    App.open_search(mut app)
+    App.search_prompt_key(mut app, "[")
+    assert app.editor.message.starts_with("E: invalid pattern: ")
+    App.search_prompt_key(mut app, "\r")
+    assert app.editor.overlay is .None
+    assert app.editor.search == "ci"
+    assert app.editor.hlsearch
+    assert app.editor.buffer.cursors[0] == Cursor { row: 1, col: 0 }
+    assert app.editor.message.starts_with("E: invalid pattern: ")
+
+    assert App.handle_search_cmd(mut app, "nohlsearch")
+    assert !app.editor.hlsearch
+    assert app.editor.search == "ci"
+    Editor.handle(mut app.editor, "n")
+    assert app.editor.hlsearch
+    assert App.handle_search_cmd(mut app, "noh")
+    assert !app.editor.hlsearch
+
+    // empty search prompt Enter repeats the previous pattern
+    app.editor.search = "c"
+    app.editor.hlsearch = false
+    Buffer.set_cursor(mut app.editor.buffer, 0, 0)
+    App.open_search(mut app)
+    App.search_prompt_key(mut app, "\r")
+    assert app.editor.overlay is .None
+    assert app.editor.search == "c"
+    assert app.editor.hlsearch
+    assert app.editor.buffer.cursors[0] == Cursor { row: 0, col: 5 }
 }
 
 test "bracketed paste inserts text in insert mode only" {

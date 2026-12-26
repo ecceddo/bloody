@@ -173,6 +173,43 @@ test "search highlights every match in the view" {
     assert f2.buffer.cells[f2.buffer.index(4 + 0, 0)].style.bg == theme.search_hl().bg
 }
 
+test "view highlights regex matches and ignores zero width" {
+    let buf = Buffer.from_text(.Some("t.txt"), "ab12 cd345\n12")
+    let v = BufferView.from_buffer(buf, .Normal)
+    v.cursors = [Cursor { row: 0, col: 0 }]
+    v.search = "\\d+"
+    let area = batatui.rect(0, 0, 20, 2)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    assert f.buffer.cells[f.buffer.index(4 + 2, 0)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 3, 0)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 7, 0)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 8, 0)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 9, 0)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 0, 0)].style.bg != theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 0, 1)].style.bg == theme.search_hl().bg
+    assert f.buffer.cells[f.buffer.index(4 + 1, 1)].style.bg == theme.search_hl().bg
+
+    let z = BufferView.from_buffer(buf, .Normal)
+    z.cursors = [Cursor { row: 0, col: 0 }]
+    z.search = "^"
+    let fz = batatui.Terminal {}.frame(area)
+    let stz = ViewState.new()
+    fz.render_stateful_widget(z, area, mut stz)
+    assert fz.buffer.cells[fz.buffer.index(4 + 0, 0)].style.bg != theme.search_hl().bg
+
+    let upper = Buffer.from_text(.Some("t.txt"), "ab AB")
+    let vu = BufferView.from_buffer(upper, .Normal)
+    vu.cursors = [Cursor { row: 0, col: 0 }]
+    vu.search = "AB"
+    let fu = batatui.Terminal {}.frame(area)
+    let stu = ViewState.new()
+    fu.render_stateful_widget(vu, area, mut stu)
+    assert fu.buffer.cells[fu.buffer.index(4 + 0, 0)].style.bg != theme.search_hl().bg
+    assert fu.buffer.cells[fu.buffer.index(4 + 3, 0)].style.bg == theme.search_hl().bg
+}
+
 test "view keeps wheel scroll when cursor did not move" {
     let content = "L0"
     for i in 1..30 { content = "${content}\nL${i}" }

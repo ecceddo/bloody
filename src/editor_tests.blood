@@ -666,6 +666,52 @@ test "search jump finds next and previous matches with wrap" {
     assert e3.buffer.cursors[0] == Cursor { row: 0, col: 0 }
 }
 
+test "search regex, invalid patterns and live preview" {
+    let e = Editor.from_text(.None, "alpha 123\nbeta 456")
+    e.search = "\\d{3}"
+    Editor.search_jump(mut e, true)
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 6 }
+    Editor.search_jump(mut e, true)
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 5 }
+    Editor.search_jump(mut e, true)
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 6 }
+
+    let e2 = Editor.from_text(.None, "foo bar\nbaz foo")
+    e2.search = "^baz"
+    Editor.search_jump(mut e2, true)
+    assert e2.buffer.cursors[0] == Cursor { row: 1, col: 0 }
+    e2.search = "foo$"
+    Editor.search_jump(mut e2, true)
+    assert e2.buffer.cursors[0] == Cursor { row: 1, col: 4 }
+
+    let e3 = Editor.from_text(.None, "foo bar\nbaz foo")
+    e3.search = "foo|bar"
+    Editor.search_jump(mut e3, true)
+    assert e3.buffer.cursors[0] == Cursor { row: 0, col: 4 }
+    let before = e3.buffer.cursors[0]
+    e3.search = "["
+    Editor.search_jump(mut e3, true)
+    assert e3.message.starts_with("E: invalid pattern: ")
+    assert e3.buffer.cursors[0] == before
+
+    let p = Editor.from_text(.None, "ciao casa\nCIAO ciao")
+    let origin = Buffer.primary_cursor(p.buffer)
+    assert Editor.search_preview(mut p, "c", origin) == "found"
+    assert p.buffer.cursors[0] == Cursor { row: 0, col: 5 }
+    assert p.search == "c"
+    assert p.hlsearch
+    assert Editor.search_preview(mut p, "ci", origin) == "found"
+    assert p.buffer.cursors[0] == Cursor { row: 1, col: 0 }
+    assert Editor.search_preview(mut p, "\\d", origin) == "notfound"
+    assert p.buffer.cursors[0] == origin
+    assert Editor.search_preview(mut p, "[", origin) == "invalid"
+    assert p.message.starts_with("E: invalid pattern: ")
+    assert !p.hlsearch
+    assert Editor.search_preview(mut p, "", origin) == "empty"
+    assert !p.hlsearch
+    assert p.search == ""
+}
+
 test "visual block G keeps the block column even at line start" {
     let e = Editor.from_text(.None, "abc\ndef\nghi")
     Editor.handle(mut e, "\x16")

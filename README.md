@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 180 unit tests
+blood test                # 183 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -59,13 +59,16 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
   pointer (vertically, or horizontally with a horizontal wheel / Shift+wheel),
   dragging a divider resizes the split.
 - Fuzzy finder `f` in Normal and on the dashboard (walk respects `.gitignore`
-  + `pkg/fuzzy`). `/` in Normal/Visual is in-file search instead: type the
-  pattern, Enter jumps to the next match, `n`/`N` repeat it, and every match
-  stays highlighted in all panes (block cursor is not painted on matches).
-  Matching is smartcase: a lowercase pattern matches any case, a pattern
-  with uppercase letters matches exactly;
-  `Esc` in Normal/Visual turns the highlight off (the pattern is kept, `n`/`N`
-  turn it back on). In Insert `/` is a plain character.
+  + `pkg/fuzzy`). `/` in Normal/Visual is in-file regex search instead:
+  live incsearch updates all highlights in every pane and previews the next
+  match on each typed character; `Enter` commits the pattern, `Esc` cancels
+  and restores the cursor, pattern and highlight, `n`/`N` repeat and wrap.
+  Regexes come from `pkg/regex`; matching is smartcase: a lowercase pattern
+  matches any case, a pattern with uppercase letters matches exactly. An
+  invalid pattern reports `E: invalid pattern: ...`; `:nohlsearch` / `:noh`
+  turns the highlight off while keeping the pattern for `n`/`N`. `Esc` in
+  Normal/Visual also turns the highlight off. In Insert `/` is a plain
+  character. Block cursor is not painted on match cells.
 - Dashboard: wordmark + wine ascii art, menu (Find File / New File / Quit)
   plus recent files (max 10) — `j`/`k` move through both, Enter activates,
   `n` new file, `f` finder, `q` quit (guarded).

@@ -136,14 +136,18 @@ Must-have:
 - Yank/paste con clipboard di sistema (vedi §5).
 - Split pane **interni all'editor** (§4): tree di layout, crea/chiudi/focus/resize.
 - Fuzzy finder `f` (solo Normal e dashboard; in Insert `f` resta testo):
-  `pkg/walk` + `pkg/fuzzy`. `/` in Normal/Visual è ricerca nel file
-  (prompt dedicato, `n`/`N` per ripetere, substring semplice smartcase
-  per v0.1,
+  `pkg/walk` + `pkg/fuzzy`. `/` in Normal/Visual è ricerca regex nel file
+  (`pkg/regex`; prompt dedicato con incsearch live: a ogni carattere
+  ricalcola evidenza e anticipa il match dal punto di partenza; `Enter`
+  conferma, `Esc` annulla ripristinando cursore/pattern/evidenza, `n`/`N`
+  ripetono con wrap; smartcase: minuscolo ignora il caso, maiuscolo è esatto;
+  pattern non valido = `E: invalid pattern: ...`;
   tutte le occorrenze evidenziate in ogni pannello con `search_hl`, cursore
   non dipinto sulle celle delle match — barra terminale Insert invariata;
   `Esc` in Normal/Visual spegne l'evidenza (`hlsearch = false`, pattern
   conservato per `n`/`N` che la riaccendono al salto);
-  in Insert `/` è un carattere normale.
+  `:nohlsearch`/`:noh` spegne l'evidenza tenendo il pattern;
+  in Insert `/` è un carattere normale.)
   rispetta .gitignore. Solo lista + Enter. Da dashboard `f` apre il finder
   (non è un comando "riapri il non salvato": i file con nome si riaprono da lì
   perché `App.open` pesca la copia in cache).
@@ -305,7 +309,7 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 
 ## 6. Verifica (gate, in quest'ordine)
 
-- Inner loop: `blood test` (180 test al momento di questo aggiornamento; il
+- Inner loop: `blood test` (183 test al momento di questo aggiornamento; il
   numero cambia, conta che siano tutti verdi e che i nuovi contratti abbiano test).
 - Typecheck del package: `blood check bloody` (il `blood check` globale fallisce
   per un bug upstream in batatui — errore nel pacchetto in `.blood/pkgs/`, non in
@@ -349,8 +353,9 @@ inizio ultima riga con `dG` a fine file; undo/redo
 fedeli inclusa selezione Visual/Visual-Block; block-insert `I` edita tutte le
 righe con cursori unici e nessun cursore finto disegnato in Insert; yank/delete
 blockwise in Visual-Block con paste a blocco; split interni;
-finder; ricerca `/` smartcase con evidenziazione in tutti i pannelli ed Esc che
-la spegne; yank in clipboard di sistema; numeri relativi; status line vino aggiornata;
+finder; ricerca `/` regex smartcase con incsearch live, evidenziazione in
+tutti i pannelli, `:nohlsearch` ed Esc che la spegne; yank in clipboard di
+ sistema; numeri relativi; status line vino aggiornata;
 dashboard con MRU reali, `:home` che scarica l'editor tenendo i buffer in cache,
 avviso unsaved persistente coi nomi; `:q`/`:qa` bloccati senza salvare con
 messaggio `E:` rosso ovunque (anche `:wq` che fallisce il salvataggio non esce);

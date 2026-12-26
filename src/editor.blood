@@ -291,31 +291,66 @@ priv fn normalize_cursors(mut e: Editor) {
     }
 }
 
-priv fn find_from(line: str, q: str, from: u64) -> Option<u64> {
-    let col = from
-    while col + q.len() <= line.len() {
-        if pattern_matches_at(line, col, q) {
-            return .Some(col)
-        }
-        let nx = std.text.next_grapheme(line, col)
-        if nx <= col { break }
-        col = nx
-    }
-    .None
-}
-
-priv fn find_last_before(line: str, q: str, limit: u64) -> Option<u64> {
+priv fn search_last_before(m: regex.Matcher, line: str, limit: u64) -> Option<u64> {
     let best: Option<u64> = .None
-    let col = 0u64
-    while col + q.len() <= line.len() {
-        if col < limit && pattern_matches_at(line, col, q) {
-            best = .Some(col)
+    let start = 0u64
+    while start <= line.len() {
+        if start >= limit { break }
+        let sp = match regex.find_at(m, line.clone(), start) {
+            .Some(s) => s
+            .None => break
         }
-        let nx = std.text.next_grapheme(line, col)
-        if nx <= col { break }
-        col = nx
+        if sp.lo >= limit { break }
+        best = .Some(sp.lo)
+        let nx = std.text.next_grapheme(line.clone(), sp.lo)
+        if nx <= start { break }
+        start = nx
     }
     best
+}
+
+priv fn search_forward(lines: Vec<str>, origin: Cursor, m: regex.Matcher) -> Option<Cursor> {
+    let rows = lines.len()
+    if rows == 0 { return .None }
+    let row0 = if origin.row >= rows { rows - 1 } else { origin.row }
+    let cur_line = lines[row0].clone()
+    let cur_col = if origin.col > cur_line.len() { cur_line.len() } else { origin.col }
+    for off in 0..rows {
+        let r = (row0 + off) % rows
+        let line = lines[r].clone()
+        let start = if off == 0 { cur_col + 1 } else { 0 }
+        if start <= line.len() {
+            match regex.find_at(m, line.clone(), start) {
+                .Some(sp) => return .Some(Cursor { row: r, col: sp.lo })
+                .None => {}
+            }
+        }
+    }
+    match regex.find_at(m, cur_line, 0) {
+        .Some(sp) => .Some(Cursor { row: row0, col: sp.lo })
+        .None => .None
+    }
+}
+
+priv fn search_backward(lines: Vec<str>, origin: Cursor, m: regex.Matcher) -> Option<Cursor> {
+    let rows = lines.len()
+    if rows == 0 { return .None }
+    let row0 = if origin.row >= rows { rows - 1 } else { origin.row }
+    let cur_line = lines[row0].clone()
+    let cur_col = if origin.col > cur_line.len() { cur_line.len() } else { origin.col }
+    for off in 0..rows {
+        let r = (row0 + rows - off) % rows
+        let line = lines[r].clone()
+        let lim = if off == 0 { cur_col } else { line.len() + 1 }
+        match search_last_before(m, line, lim) {
+            .Some(c) => return .Some(Cursor { row: r, col: c })
+            .None => {}
+        }
+    }
+    match search_last_before(m, cur_line, cur_col + 1) {
+        .Some(c) => .Some(Cursor { row: row0, col: c })
+        .None => .None
+    }
 }
 
 pub fn Editor.search_jump(mut e: Editor, forward: bool) {
@@ -324,66 +359,65 @@ pub fn Editor.search_jump(mut e: Editor, forward: bool) {
         e.message = "E: no previous search pattern"
         return
     }
-    let q = e.search.clone()
-    let cur = Buffer.primary_cursor(e.buffer)
-    let rows = e.buffer.lines.len()
-    let found = false
-    let target = cur
-    if forward {
-        for off in 0..rows {
-            let r = (cur.row + off) % rows
-            let start = if off == 0 { cur.col + 1 } else { 0 }
-            let line = e.buffer.lines[r].clone()
-            match find_from(line, q.clone(), start) {
-                .Some(c) => {
-                    target = Cursor { row: r, col: c }
-                    found = true
-                    break
-                }
-                .None => {}
-            }
-        }
-        if !found {
-            let line = e.buffer.lines[cur.row].clone()
-            match find_from(line, q.clone(), 0) {
-                .Some(c) => {
-                    target = Cursor { row: cur.row, col: c }
-                    found = true
-                }
-                .None => {}
-            }
-        }
-    } else {
-        for off in 0..rows {
-            let r = (cur.row + rows - off) % rows
-            let line = e.buffer.lines[r].clone()
-            let lim = if off == 0 { cur.col } else { line.len() + 1 }
-            match find_last_before(line, q.clone(), lim) {
-                .Some(c) => {
-                    target = Cursor { row: r, col: c }
-                    found = true
-                    break
-                }
-                .None => {}
-            }
-        }
-        if !found {
-            let line = e.buffer.lines[cur.row].clone()
-            match find_last_before(line, q.clone(), cur.col + 1) {
-                .Some(c) => {
-                    target = Cursor { row: cur.row, col: c }
-                    found = true
-                }
-                .None => {}
-            }
+    let m = match search_compile(e.search.clone()) {
+        .Some(x) => x
+        .None => {
+            e.message = "E: invalid pattern: ${search_compile_error(e.search.clone())}"
+            return
         }
     }
-    if found {
-        Buffer.set_cursor(mut e.buffer, target.row, target.col)
-        e.hlsearch = true
-        e.message = ""
+    let cur = Buffer.primary_cursor(e.buffer)
+    let target = if forward {
+        search_forward(e.buffer.lines.clone(), cur, m)
     } else {
-        e.message = "E: pattern not found: ${q}"
+        search_backward(e.buffer.lines.clone(), cur, m)
+    }
+    match target {
+        .Some(t) => {
+            Buffer.set_cursor(mut e.buffer, t.row, t.col)
+            e.hlsearch = true
+            e.message = ""
+        }
+        .None => {
+            e.message = "E: pattern not found: ${e.search}"
+        }
+    }
+}
+
+// Live incsearch preview: recompute from `origin` on every prompt edit.
+// Returns "empty", "found", "notfound" or "invalid".
+pub fn Editor.search_preview(mut e: Editor, pattern: str, origin: Cursor) -> str {
+    e.pending = ""
+    Buffer.set_cursor(mut e.buffer, origin.row, origin.col)
+    if pattern.is_empty() {
+        e.search = ""
+        e.hlsearch = false
+        e.message = ""
+        return "empty"
+    }
+    let maybe = search_compile(pattern.clone())
+    match maybe {
+        .None => {
+            e.search = pattern.clone()
+            e.hlsearch = false
+            e.message = "E: invalid pattern: ${search_compile_error(pattern.clone())}"
+            "invalid"
+        }
+        .Some(m) => {
+            e.search = pattern.clone()
+            e.hlsearch = true
+            match search_forward(e.buffer.lines.clone(), origin, m) {
+                .Some(t) => {
+                    Buffer.set_cursor(mut e.buffer, t.row, t.col)
+                    e.message = ""
+                    "found"
+                }
+                .None => {
+                    e.message = ""
+                    "notfound"
+                }
+            }
+        }
     }
 }
 

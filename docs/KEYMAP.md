@@ -22,8 +22,8 @@ Out of scope = not implemented, not documented.
 | `di<char>` `ci<char>` `yi<char>` | delete / change / yank inside the innermost enclosing delimiter pair on the current line; any delimiter character works (`()`, `[]`, `{}`, `<>`, quotes, or any same-character pair) |
 | `p` `P` | paste after / before (reads OSC 52, then system-process fallback, then internal register) |
 | `u` `Ctrl-R` | undo / redo (full snapshot: text, cursors, register, dirty, mode, anchor; history per buffer, survives pane switches and `:home` while cached; each `Enter` in Insert ends a step, so undo/redo move one typed line at a time) |
-| `/` | search prompt (overlay); all matches stay highlighted in every pane (hlsearch, smartcase) |
-| `n` `N` | next / previous search match (wraps) |
+| `/` | search prompt (overlay); live regex incsearch previews and highlights all matches in every pane (smartcase); `Enter` commits, `Esc` cancels and restores |
+| `n` `N` | next / previous regex match (wraps) |
 | `v` | Visual |
 | `V` | Visual line |
 | `Ctrl-V` | Visual-Block |
@@ -81,6 +81,7 @@ Cursors are always unique — colliding cursors merge.
 | `:bd` | delete buffer — blocked while dirty with `E: unsaved changes (use :w to save or :bd! to discard)` |
 | `:bd!` | force-delete buffer, discard changes |
 | `:bnext` `:bprev` | next / previous buffer |
+| `:nohlsearch` / `:noh` | turn search highlight off, keeping the pattern for `n`/`N` |
 | `Esc` | cancel cmdline |
 
 ## Dashboard (overlay)

@@ -89,38 +89,36 @@ priv fn row_before(a: Cursor, b: Cursor) -> bool {
     if a.row != b.row { a.row < b.row } else { a.col <= b.col }
 }
 
-priv fn cursor_in_search(w: BufferView, c: Cursor) -> bool {
-    let q = w.search.clone()
-    if q.is_empty() || c.row >= w.lines.len() { return false }
-    let line = w.lines[c.row].clone()
-    let col = 0u64
-    while col + q.len() <= line.len() {
-        if pattern_matches_at(line, col, q) && c.col >= col && c.col < col + q.len() {
-            return true
+priv fn cursor_in_search(w: BufferView, c: Cursor, sm: Option<regex.Matcher>) -> bool {
+    if w.search.is_empty() || c.row >= w.lines.len() { return false }
+    if sm is .Some(m) {
+        let line = w.lines[c.row].clone()
+        let spans = regex.find_all(m, line)
+        for i in 0..spans.len() {
+            let sp = spans.get(i)
+            if sp.hi > sp.lo && c.col >= sp.lo && c.col < sp.hi { return true }
         }
-        let nx = std.text.next_grapheme(line, col)
-        if nx <= col { break }
-        col = nx
     }
     false
 }
 
-priv fn paint_search(w: BufferView, i: u64, text_x: u64, text_w: u64, sx: u64, mut b: batatui.Buffer, y: u64) {
-    let q = w.search.clone()
-    if q.is_empty() || i >= w.lines.len() { return }
-    let line = w.lines[i].clone()
-    let qw = grapheme_cell_col(q.clone(), q.len())
-    let col = 0u64
-    let cell = 0u64
-    while col + q.len() <= line.len() {
-        if pattern_matches_at(line, col, q) && cell >= sx && cell < sx + text_w {
-            let wdt = if cell + qw > sx + text_w { sx + text_w - cell } else { qw }
-            b.paint(batatui.rect(text_x + (cell - sx), y, wdt, 1), theme.search_hl())
+priv fn paint_search(w: BufferView, i: u64, sm: Option<regex.Matcher>, text_x: u64, text_w: u64, sx: u64, mut b: batatui.Buffer, y: u64) {
+    if w.search.is_empty() || i >= w.lines.len() { return }
+    if sm is .Some(m) {
+        let line = w.lines[i].clone()
+        let spans = regex.find_all(m, line.clone())
+        for k in 0..spans.len() {
+            let sp = spans.get(k)
+            if sp.hi <= sp.lo { continue }
+            let scell = grapheme_cell_col(line.clone(), sp.lo)
+            let ecell = grapheme_cell_col(line.clone(), sp.hi)
+            if ecell <= sx || scell >= sx + text_w { continue }
+            let from = if scell > sx { scell } else { sx }
+            let to = if ecell > sx + text_w { sx + text_w } else { ecell }
+            if to > from {
+                b.paint(batatui.rect(text_x + (from - sx), y, to - from, 1), theme.search_hl())
+            }
         }
-        let nx = std.text.next_grapheme(line, col)
-        if nx <= col { break }
-        cell += std.text.grapheme_width(line[col..nx])
-        col = nx
     }
 }
 
@@ -232,6 +230,7 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             }
         }
 
+        let sm: Option<regex.Matcher> = if w.search.is_empty() { Option.None } else { search_compile(w.search.clone()) }
         let selecting = w.mode is .Visual || w.mode is .VisualBlock
         for disp in 0..h {
             let i = top + disp
@@ -263,7 +262,7 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
                     let vis_line = line[from_byte..line.len()].clone()
                     let _ = b.write(tr, vis_line, row_style)
                 }
-                paint_search(w, i, text_x, text_w, state.scroll_x, mut b, y)
+                paint_search(w, i, sm, text_x, text_w, state.scroll_x, mut b, y)
                 apply_selection(w, i, text_x, text_w, state.scroll_x, mut b, y)
             }
         }
@@ -293,10 +292,10 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
                 if selecting {
                     // Visual/Visual-Block: no block cursor over the selection;
                     // secondary cursors restyle their cell, glyph preserved.
-                    if ci > 0 && !cursor_in_search(w, c) { b.paint(batatui.rect(text_x + col, y, cw, 1), theme.cursor_secondary()) }
+                    if ci > 0 && !cursor_in_search(w, c, sm) { b.paint(batatui.rect(text_x + col, y, cw, 1), theme.cursor_secondary()) }
                 } else {
                     let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
-                    if !cursor_in_search(w, c) { b.paint(batatui.rect(text_x + col, y, cw, 1), st) }
+                    if !cursor_in_search(w, c, sm) { b.paint(batatui.rect(text_x + col, y, cw, 1), st) }
                 }
             }
         }

@@ -96,26 +96,43 @@ pub fn Buffer.clamp_cursor(b: Buffer, c: Cursor) -> Cursor {
     Cursor { row: row, col: col }
 }
 
-priv fn fold_byte(b: u8) -> u8 {
-    if b >= 65 && b <= 90 { b + 32 } else { b }
-}
-
-// Smartcase substring match at a grapheme boundary: a pattern with no
-// uppercase letter matches case-insensitively (ASCII fold), otherwise
-// matching is exact.
-pub fn pattern_matches_at(line: str, col: u64, q: str) -> bool {
-    if q.is_empty() || col + q.len() > line.len() { return false }
-    if !line.is_char_boundary(col) || !line.is_char_boundary(col + q.len()) { return false }
+priv fn search_source(pattern: str) -> str {
     let insensitive = true
-    for i in 0..q.len() {
-        let b = q.byte(i)
+    for i in 0..pattern.len() {
+        let b = pattern.byte(i)
         if b >= 65 && b <= 90 { insensitive = false }
     }
-    if !insensitive { return line[col..col + q.len()] == q }
-    for i in 0..q.len() {
-        if fold_byte(line.byte(col + i)) != fold_byte(q.byte(i)) { return false }
+    if insensitive { "(?i)${pattern}" } else { pattern.clone() }
+}
+
+// Compile a Neovim-style smartcase regex: all-lowercase patterns ignore case,
+// patterns with an uppercase letter are exact. None means invalid syntax.
+pub fn search_compile(pattern: str) -> Option<regex.Matcher> {
+    if pattern.is_empty() { return .None }
+    let source = search_source(pattern)
+    let options = regex.CompileOptions { budget: regex.BudgetMode.Runtime }
+    let built: Option<regex.Matcher> = try {
+        Option.Some(regex.Matcher.compile(source, options)?)
+    } catch {
+        regex.Refused { from: _, to: _, why: _ } => Option.None,
     }
-    true
+    built
+}
+
+pub fn search_compile_error(pattern: str) -> str {
+    if pattern.is_empty() { return "" }
+    let source = search_source(pattern)
+    let options = regex.CompileOptions { budget: regex.BudgetMode.Runtime }
+    let reason = ""
+    let built: Option<regex.Matcher> = try {
+        Option.Some(regex.Matcher.compile(source, options)?)
+    } catch {
+        regex.Refused { from: _, to: _, why } => {
+            reason = why.clone()
+            Option.None
+        }
+    }
+    reason
 }
 
 pub fn grapheme_cell_col(line: str, byte_col: u64) -> u64 {
