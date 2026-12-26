@@ -100,6 +100,7 @@ pub fn App.propagate_live(mut app: App) {
                                 s.buffer.dirty = src.dirty
                                 s.buffer.register = src.register.clone()
                                 s.buffer.register_linewise = src.register_linewise
+                                s.buffer.register_block = src.register_block
                                 app.panes.insert(i, s)
                             }
                         }
@@ -556,7 +557,15 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
             .Select => {
                 if app.dash.selected == 0 { App.open_picker(mut app) }
                 else if app.dash.selected == 1 { App.new_file(mut app) }
-                else { if !App.quit_blocked(mut app) { app.quit = true } }
+                else if app.dash.selected == 2 {
+                    if !App.quit_blocked(mut app) { app.quit = true }
+                } else {
+                    let idx = app.dash.selected - MENU_LEN
+                    if idx < app.dash.mru.len() {
+                        let p = app.dash.mru[idx].clone()
+                        App.open(mut app, p)
+                    }
+                }
             }
             .Finder => App.open_picker(mut app)
             .Cmdline => {
@@ -636,6 +645,9 @@ pub fn App.pane_quit(mut app: App, force: bool) {
                                     if s.buffer.name() == nm {
                                         s.buffer.lines = flushed.lines.clone()
                                         s.buffer.dirty = flushed.dirty
+                                        s.buffer.register = flushed.register.clone()
+                                        s.buffer.register_linewise = flushed.register_linewise
+                                        s.buffer.register_block = flushed.register_block
                                         app.panes.insert(i, s)
                                     }
                                 }

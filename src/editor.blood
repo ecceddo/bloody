@@ -14,6 +14,7 @@ pub struct Snapshot {
     pub dirty: bool
     pub register: str
     pub register_linewise: bool
+    pub register_block: bool
     pub mode: Mode
     pub anchor: Cursor
     pub visual_origin: Cursor
@@ -83,6 +84,7 @@ pub fn Editor.snapshot(e: Editor) -> Snapshot {
         dirty: e.buffer.dirty
         register: e.buffer.register.clone()
         register_linewise: e.buffer.register_linewise
+        register_block: e.buffer.register_block
         mode: e.mode
         anchor: e.anchor
         visual_origin: e.visual_origin
@@ -105,6 +107,7 @@ priv fn restore_snapshot(mut e: Editor, s: Snapshot) {
     e.buffer.dirty = s.dirty
     e.buffer.register = s.register.clone()
     e.buffer.register_linewise = s.register_linewise
+    e.buffer.register_block = s.register_block
     e.mode = s.mode
     e.anchor = s.anchor
     e.visual_origin = s.visual_origin
@@ -545,24 +548,36 @@ priv fn handle_visual(mut e: Editor, key: str) {
     }
     if key == "y" {
         let cur = Buffer.primary_cursor(e.buffer)
-        let (lo, hi) = visual_pair(e, cur)
-        Buffer.yank_range(mut e.buffer, lo, hi)
+        if e.mode is .VisualBlock {
+            Buffer.yank_block(mut e.buffer, e.anchor, cur)
+        } else {
+            let (lo, hi) = visual_pair(e, cur)
+            Buffer.yank_range(mut e.buffer, lo, hi)
+        }
         e.mode = .Normal
         return
     }
     if key == "d" || key == "x" {
         Editor.push_undo(mut e)
         let cur = Buffer.primary_cursor(e.buffer)
-        let (lo, hi) = visual_pair(e, cur)
-        Buffer.delete_range(mut e.buffer, lo, hi)
+        if e.mode is .VisualBlock {
+            Buffer.delete_block(mut e.buffer, e.anchor, cur)
+        } else {
+            let (lo, hi) = visual_pair(e, cur)
+            Buffer.delete_range(mut e.buffer, lo, hi)
+        }
         e.mode = .Normal
         return
     }
     if key == "c" {
         Editor.push_undo(mut e)
         let cur = Buffer.primary_cursor(e.buffer)
-        let (lo, hi) = visual_pair(e, cur)
-        Buffer.delete_range(mut e.buffer, lo, hi)
+        if e.mode is .VisualBlock {
+            Buffer.delete_block(mut e.buffer, e.anchor, cur)
+        } else {
+            let (lo, hi) = visual_pair(e, cur)
+            Buffer.delete_range(mut e.buffer, lo, hi)
+        }
         e.mode = .Insert
         return
     }

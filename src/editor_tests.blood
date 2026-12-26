@@ -189,7 +189,8 @@ test "undo after visual block edit restores selection and redo reapplies" {
     e.anchor = Cursor { row: 0, col: 1 }
     e.buffer.cursors[0] = Cursor { row: 1, col: 2 }
     Editor.handle(mut e, "d")
-    assert Buffer.text(e.buffer) == "oo\nthree"
+    assert Buffer.text(e.buffer) == "o\nt\nthree"
+    assert e.buffer.register == "ne\nwo"
     Editor.handle(mut e, "u")
     assert Buffer.text(e.buffer) == "one\ntwo\nthree"
     assert e.mode == .VisualBlock
@@ -197,7 +198,7 @@ test "undo after visual block edit restores selection and redo reapplies" {
     assert e.buffer.cursors[0] == Cursor { row: 1, col: 2 }
     assert Buffer.cursor_count(e.buffer) == 1
     Editor.handle(mut e, "\x12")
-    assert Buffer.text(e.buffer) == "oo\nthree"
+    assert Buffer.text(e.buffer) == "o\nt\nthree"
     assert e.mode == .Normal
 }
 
@@ -395,8 +396,33 @@ test "visual block G keeps the block column even at line start" {
     Editor.handle(mut e, "G")
     assert e.buffer.cursors[0] == Cursor { row: 2, col: 0 }
     Editor.handle(mut e, "y")
-    assert e.buffer.register == "abc\ndef\n"
+    assert e.buffer.register == "a\nd\ng"
+    assert e.buffer.register_block
     assert e.mode == .Normal
+}
+
+test "visual block yank and paste move a rectangle" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    e.mode = .VisualBlock
+    e.anchor = Cursor { row: 0, col: 1 }
+    e.buffer.cursors[0] = Cursor { row: 1, col: 2 }
+    Editor.handle(mut e, "y")
+    assert e.buffer.register == "bc\nef"
+    assert e.buffer.register_block
+    e.buffer.cursors[0] = Cursor { row: 2, col: 0 }
+    Editor.handle(mut e, "p")
+    assert Buffer.text(e.buffer) == "abc\ndef\ngbchi\n ef"
+}
+
+test "visual block change deletes the rectangle into insert" {
+    let e = Editor.from_text(.None, "abc\ndef\nghi")
+    e.mode = .VisualBlock
+    e.anchor = Cursor { row: 0, col: 1 }
+    e.buffer.cursors[0] = Cursor { row: 1, col: 2 }
+    Editor.handle(mut e, "c")
+    assert Buffer.text(e.buffer) == "a\nd\nghi"
+    assert e.mode == .Insert
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 1 }
 }
 
 test "visual line G yanks whole lines to the end" {

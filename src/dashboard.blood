@@ -20,12 +20,17 @@ pub fn Dashboard.new(move mru: Vec<str>) -> Dashboard {
 
 pub const MENU_LEN: u64 = 3
 
+pub fn Dashboard.total(d: Dashboard) -> u64 {
+    MENU_LEN + d.mru.len()
+}
+
 pub fn Dashboard.down(mut d: Dashboard) {
-    d.selected = (d.selected + 1) % MENU_LEN
+    d.selected = (d.selected + 1) % Dashboard.total(d)
 }
 
 pub fn Dashboard.up(mut d: Dashboard) {
-    d.selected = (d.selected + MENU_LEN - 1) % MENU_LEN
+    let total = Dashboard.total(d)
+    d.selected = (d.selected + total - 1) % total
 }
 
 pub fn menu_keys() -> Vec<str> { ["f", "n", "q"] }
@@ -133,14 +138,6 @@ priv fn draw_art(mut b: batatui.Buffer, area: batatui.Rect, lines: Vec<str>, st:
     }
 }
 
-priv fn sea_tone(i: u64) -> batatui.Style {
-    match i % 3 {
-        0 => batatui.Style { fg: .Rgb(58, 20, 30), bg: .Rgb(10, 10, 10) }
-        1 => batatui.Style { fg: .Rgb(78, 26, 40), bg: .Rgb(10, 10, 10) }
-        _ => batatui.Style { fg: .Rgb(104, 36, 52), bg: .Rgb(10, 10, 10) }
-    }
-}
-
 priv fn draw_sea(mut b: batatui.Buffer, area: batatui.Rect) {
     let glyphs = ["·", "⋅", "˙", "·", " "]
     for y in 0..area.h {
@@ -151,7 +148,7 @@ priv fn draw_sea(mut b: batatui.Buffer, area: batatui.Rect) {
             if h < 9 { continue }
             let g = glyphs[(h / 3) % 5].clone()
             if g == " " { continue }
-            b.set(area.x + x, area.y + y, g, sea_tone(h))
+            b.set(area.x + x, area.y + y, g, bloody.theme.sea(h))
         }
     }
 }
@@ -162,9 +159,12 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
     draw_sea(mut frame.buffer, area)
     let keys = menu_keys()
     let labels = menu_labels()
-    // layout: wordmark, blank, 3 items
-    let block_h: u64 = 6
-    let top = area.y + (area.h - block_h) / 2
+    // layout: wordmark, blank, menu, blank, Recent heading + MRU rows
+    let max_mru_rows = if area.h > 9 { area.h - 9 } else { 0 }
+    let shown0 = if d.mru.len() < max_mru_rows { d.mru.len() } else { max_mru_rows }
+    let shown = if shown0 > 10 { 10 } else { shown0 }
+    let block_h = if shown > 0 { 2 + MENU_LEN + 2 + shown } else { 6 }
+    let top = if area.h > block_h { area.y + (area.h - block_h) / 2 } else { area.y }
     let menu_w0: u64 = 18
     let mx0 = area.x + (area.w - menu_w0) / 2
     // clean panel behind the centered menu so the sea stays around it
@@ -172,9 +172,10 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
         let clear_w: u64 = 40
         let cx = area.x + (area.w - clear_w) / 2
         let cy = top
-        if cy + 7 <= area.bottom() {
-            frame.buffer.clear(batatui.rect(cx, cy, clear_w, 7))
-            frame.buffer.paint(batatui.rect(cx, cy, clear_w, 7), bloody.theme.base())
+        let panel_h = block_h + 1
+        if cy + panel_h <= area.bottom() {
+            frame.buffer.clear(batatui.rect(cx, cy, clear_w, panel_h))
+            frame.buffer.paint(batatui.rect(cx, cy, clear_w, panel_h), bloody.theme.base())
         }
     }
     let wine_st = batatui.Style { fg: bloody.theme.wine(), bg: bloody.theme.bg() }
@@ -198,14 +199,46 @@ pub fn draw_dashboard(mut frame: batatui.Frame, d: Dashboard) {
         if y >= area.bottom() { break }
         let k = keys[i].clone()
         let l = labels[i].clone()
-        let r = batatui.rect(mx, y, menu_w, 1)
+        let txt = " ${k}  ${l}"
+        let disp = if txt.len() < menu_w { txt.len() } else { menu_w }
+        let tx = area.x + (area.w - disp) / 2
+        let tx = if tx < mx { mx } else if tx + disp > mx + menu_w { mx + menu_w - disp } else { tx }
+        let r = batatui.rect(tx, y, disp, 1)
         if i == d.selected {
             frame.buffer.paint(r, bloody.theme.selected())
-            let _ = frame.buffer.write(r, " ${k}  ${l}", bloody.theme.selected())
+            let _ = frame.buffer.write(r, txt.clone(), bloody.theme.selected())
         } else {
-            let _ = frame.buffer.write(batatui.rect(mx, y, 1, 1), " ", bloody.theme.base())
-            let _ = frame.buffer.write(batatui.rect(mx + 1, y, k.len(), 1), k, bloody.theme.accent())
-            let _ = frame.buffer.write(batatui.rect(mx + 4, y, l.len(), 1), l, bloody.theme.muted())
+            let _ = frame.buffer.write(batatui.rect(tx + 1, y, k.len(), 1), k, bloody.theme.accent())
+            let _ = frame.buffer.write(batatui.rect(tx + 1 + k.len() + 2, y, l.len(), 1), l, bloody.theme.muted())
+        }
+    }
+    if shown > 0 {
+        let hy = top + 2 + MENU_LEN + 1
+        if hy < area.bottom() {
+            let hx = if area.w >= 6 { area.x + (area.w - 6) / 2 } else { mx + 1 }
+            let _ = frame.buffer.write(batatui.rect(hx, hy, 6, 1), "Recent", bloody.theme.accent())
+            let panel_right = if area.w > 40 { area.x + (area.w - 40) / 2 + 40 } else { mx + menu_w }
+            let art_x = mx0 + menu_w0 + 4
+            let row_right = if area.w >= 96 && area.h >= 20 && panel_right > art_x { art_x } else { panel_right }
+            let w2 = row_right - mx
+            let x2 = mx
+            for i in 0..shown {
+                let y = hy + 1 + i
+                if y >= area.bottom() { break }
+                let p = d.mru[i].clone()
+                let txt = " ${p}"
+                let disp = if txt.len() < w2 { txt.len() } else { w2 }
+                let tx = area.x + (area.w - disp) / 2
+                if tx < x2 { tx = x2 }
+                if tx + disp > row_right { tx = row_right - disp }
+                let r = batatui.rect(tx, y, disp, 1)
+                if MENU_LEN + i == d.selected {
+                    frame.buffer.paint(r, bloody.theme.selected())
+                    let _ = frame.buffer.write(r, txt.clone(), bloody.theme.selected())
+                } else {
+                    let _ = frame.buffer.write(r, txt.clone(), bloody.theme.muted())
+                }
+            }
         }
     }
 }
@@ -230,5 +263,40 @@ test "dashboard renders wordmark and hints in 80x24" {
     assert plain.contains("Find File")
     assert plain.contains("New File")
     assert plain.contains("Quit")
-    assert !plain.contains("recent")
+    assert plain.contains("Recent")
+    assert plain.contains("src/main.blood")
+    assert plain.contains("docs/KEYMAP.md")
+    assert f.buffer.cells[f.buffer.index(33, 14)].symbol == "s"
+    assert f.buffer.cells[f.buffer.index(34, 9)].symbol == "f"
+    assert f.buffer.cells[f.buffer.index(37, 11)].symbol == "q"
+    assert f.buffer.cells[f.buffer.index(37, 13)].symbol == "R"
+    assert f.buffer.cells[f.buffer.index(37, 13)].style.fg == bloody.theme.accent().fg
+}
+
+test "selected recent row highlight stops before the side art" {
+    let d = Dashboard.new(["a.txt"])
+    d.down()
+    d.down()
+    d.down()
+    assert d.selected == 3
+    let area = batatui.rect(0, 0, 120, 30)
+    let f = batatui.Terminal {}.frame(area)
+    draw_dashboard(mut f, d)
+    assert f.buffer.cells[f.buffer.index(57, 18)].style.bg == bloody.theme.selected().bg
+    assert f.buffer.cells[f.buffer.index(63, 18)].style.bg != bloody.theme.selected().bg
+    assert f.buffer.cells[f.buffer.index(73, 18)].style.bg != bloody.theme.selected().bg
+}
+
+test "dashboard selection wraps over menu and recent files" {
+    let d = Dashboard.new(["a.txt", "b.txt"])
+    d.down()
+    d.down()
+    d.down()
+    assert d.selected == 3
+    d.down()
+    assert d.selected == 4
+    d.down()
+    assert d.selected == 0
+    d.up()
+    assert d.selected == 4
 }

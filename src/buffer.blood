@@ -31,6 +31,7 @@ pub struct Buffer {
     pub cursors: Vec<Cursor>
     pub register: str
     pub register_linewise: bool
+    pub register_block: bool
 }
 
 pub fn Buffer.empty() -> Buffer {
@@ -41,6 +42,7 @@ pub fn Buffer.empty() -> Buffer {
         cursors: [Cursor { row: 0, col: 0 }]
         register: ""
         register_linewise: false
+        register_block: false
     }
 }
 
@@ -451,6 +453,7 @@ pub fn Buffer.yank_line(mut b: Buffer) {
     let line = b.lines[c.row].clone()
     b.register = "${line}\n"
     b.register_linewise = true
+    b.register_block = false
 }
 
 pub fn Buffer.delete_line(mut b: Buffer) {
@@ -459,6 +462,7 @@ pub fn Buffer.delete_line(mut b: Buffer) {
     let line = b.lines[row].clone()
     b.register = "${line}\n"
     b.register_linewise = true
+    b.register_block = false
     let out: Vec<str> = []
     for k in 0..b.lines.len() {
         if k != row { out.push(b.lines[k].clone()) }
@@ -476,6 +480,7 @@ pub fn Buffer.clear_line(mut b: Buffer) {
     let line = b.lines[row].clone()
     b.register = "${line}\n"
     b.register_linewise = true
+    b.register_block = false
     b.lines[row] = ""
     b.cursors = [Cursor { row: row, col: 0 }]
     b.dirty = true
@@ -512,6 +517,7 @@ pub fn Buffer.delete_range(mut b: Buffer, from: Cursor, to: Cursor) {
         b.lines[arow] = "${before}${after}"
         b.register = deleted
         b.register_linewise = false
+        b.register_block = false
         b.cursors = [Cursor { row: arow, col: acol }]
         b.dirty = true
     } else {
@@ -521,6 +527,7 @@ pub fn Buffer.delete_range(mut b: Buffer, from: Cursor, to: Cursor) {
         let suffix = last[zcol..last.len()].clone()
         b.register = range_register(b, arow, acol, zrow, zcol)
         b.register_linewise = false
+        b.register_block = false
         let out: Vec<str> = []
         for k in 0..b.lines.len() {
             if k < arow { out.push(b.lines[k].clone()) }
@@ -547,11 +554,74 @@ pub fn Buffer.yank_range(mut b: Buffer, from: Cursor, to: Cursor) {
         let line = b.lines[arow].clone()
         b.register = line[acol..zcol].clone()
         b.register_linewise = false
+        b.register_block = false
         b.cursors[0] = Cursor { row: arow, col: acol }
     } else {
         b.register = range_register(b, arow, acol, zrow, zcol)
         b.register_linewise = false
+        b.register_block = false
         b.cursors[0] = Cursor { row: arow, col: acol }
+    }
+}
+
+priv fn block_bounds(from: Cursor, to: Cursor) -> (u64, u64, u64, u64) {
+    let r0 = if from.row < to.row { from.row } else { to.row }
+    let r1 = if from.row < to.row { to.row } else { from.row }
+    let c0 = if from.col < to.col { from.col } else { to.col }
+    let c1 = if from.col < to.col { to.col } else { from.col }
+    (r0, r1, c0, c1)
+}
+
+priv fn block_segment(line: str, c0: u64, c1: u64) -> str {
+    let s = line.floor_char_boundary(core_min_u64(c0, line.len()))
+    let e = line.floor_char_boundary(core_min_u64(c1 + 1, line.len()))
+    if e > s { line[s..e].clone() } else { "" }
+}
+
+pub fn Buffer.yank_block(mut b: Buffer, from: Cursor, to: Cursor) {
+    let (r0, r1, c0, c1) = block_bounds(from, to)
+    let reg = ""
+    for r in r0..=r1 {
+        if r >= b.lines.len() { break }
+        let seg = block_segment(b.lines[r].clone(), c0, c1)
+        if r > r0 { reg = "${reg}\n" }
+        reg = "${reg}${seg}"
+    }
+    b.register = reg
+    b.register_linewise = false
+    b.register_block = true
+    if r0 < b.lines.len() {
+        let line0 = b.lines[r0].clone()
+        let sc = line0.floor_char_boundary(core_min_u64(c0, line0.len()))
+        b.cursors[0] = Cursor { row: r0, col: sc }
+    }
+}
+
+pub fn Buffer.delete_block(mut b: Buffer, from: Cursor, to: Cursor) {
+    let (r0, r1, c0, c1) = block_bounds(from, to)
+    let reg = ""
+    let changed = false
+    for r in r0..=r1 {
+        if r >= b.lines.len() { break }
+        let line = b.lines[r].clone()
+        let s = line.floor_char_boundary(core_min_u64(c0, line.len()))
+        let e = line.floor_char_boundary(core_min_u64(c1 + 1, line.len()))
+        let seg = if e > s { line[s..e].clone() } else { "" }
+        if !seg.is_empty() { changed = true }
+        if r > r0 { reg = "${reg}\n" }
+        reg = "${reg}${seg}"
+        let before = line[0..s].clone()
+        let after = line[e..line.len()].clone()
+        b.lines[r] = "${before}${after}"
+    }
+    b.register = reg
+    b.register_linewise = false
+    b.register_block = true
+    if changed { b.dirty = true }
+    if r0 < b.lines.len() {
+        let line0 = b.lines[r0].clone()
+        let sc = line0.floor_char_boundary(core_min_u64(c0, line0.len()))
+        b.cursors = [Cursor { row: r0, col: sc }]
     }
 }
 
@@ -580,7 +650,26 @@ pub fn Buffer.paste(mut b: Buffer, before: bool) {
     if b.register.is_empty() { return }
     let c = Buffer.primary_cursor(b)
     let row = c.row
-    if b.register_linewise {
+    if b.register_block {
+        let segs = b.register.clone().split("\n")
+        let first_end = 0u64
+        for i in 0..segs.len() {
+            let r = row + i
+            if r >= b.lines.len() { b.lines.push("") }
+            let line = b.lines[r].clone()
+            let desired = if before { c.col } else { c.col + 1 }
+            let atc = line.floor_char_boundary(core_min_u64(desired, line.len()))
+            let pad = ""
+            let missing = if desired > atc { desired - atc } else { 0 }
+            for _k in 0..missing { pad = "${pad} " }
+            let seg = segs[i].clone()
+            let before_s = "${line[0..atc]}${pad}"
+            let after_s = line[atc..line.len()].clone()
+            b.lines[r] = "${before_s}${seg}${after_s}"
+            if i == 0 { first_end = atc + pad.len() + seg.len() }
+        }
+        b.cursors = [Cursor { row: row, col: first_end }]
+    } else if b.register_linewise {
         let raw = b.register.clone()
         let parts = raw.split("\n")
         let ins: Vec<str> = []
