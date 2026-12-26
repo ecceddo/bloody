@@ -11,9 +11,13 @@ echo "== build =="
 blood build -o ./bloody
 
 echo "== frame headless 80x24 =="
-XDG_STATE_HOME="${XDG_STATE_HOME:-/tmp/bloody-state}" ./bloody --frame 80 24 | tee /tmp/bloody-frame.txt | head -12
-grep -q "recenti" /tmp/bloody-frame.txt
-grep -q "azioni" /tmp/bloody-frame.txt
+state_dir="${XDG_STATE_HOME:-/tmp/bloody-state}/blood"
+mkdir -p "$state_dir"
+printf '%s\n' "$PWD/README.md" > "$state_dir/mru"
+XDG_STATE_HOME="${XDG_STATE_HOME:-/tmp/bloody-state}" ./bloody --frame 80 24 > /tmp/bloody-frame.txt
+head -12 /tmp/bloody-frame.txt
+grep -q "Recent" /tmp/bloody-frame.txt
+grep -q "Find File" /tmp/bloody-frame.txt
 
 echo "== PTY smoke: apri file, i, scrivi, :w, :q =="
 tmp="$(mktemp -d)"

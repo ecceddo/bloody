@@ -159,7 +159,9 @@ Must-have:
   ovunque compaia (riga messaggi editing e dashboard, helper `message_style`
   in `main.blood`); gli altri messaggi mantengono lo stile precedente.
 - Dashboard di avvio (nessun file aperto): wordmark, ascii art vino
-  (`theme.wine()`), menu Find File / New File / Quit (`j`/`k` + Enter, `n`, `f`, `q`),
+  (`theme.wine()`), menu Find File / New File / Quit più sezione Recent con
+  gli MRU selezionabili e centrati sotto l'heading (`j`/`k` ciclano
+  menu+MRU, Enter apre; `n`, `f`, `q`),
   MRU recenti max 10 in XDG_STATE_HOME/blood/mru, niente session restore.
 - Tema unico "Blood" — token in `theme.blood`, nessun colore magico fuori da lì:
   - vino principale `wine()` **#802e42** (128,46,66) — lo stesso RGB dell'ascii
@@ -292,7 +294,7 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 
 ## 6. Verifica (gate, in quest'ordine)
 
-- Inner loop: `blood test` (147 test al momento di questo aggiornamento; il
+- Inner loop: `blood test` (152 test al momento di questo aggiornamento; il
   numero cambia, conta che siano tutti verdi e che i nuovi contratti abbiano test).
 - Typecheck del package: `blood check bloody` (il `blood check` globale fallisce
   per un bug upstream in batatui — errore nel pacchetto in `.blood/pkgs/`, non in
@@ -332,7 +334,8 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 Aprire/salvare/chiudere/cambiare file; 4 modi con transizioni tastiera testate;
 operatori su motion; `G` a inizio ultima riga con `dG` a fine file; undo/redo
 fedeli inclusa selezione Visual/Visual-Block; block-insert `I` edita tutte le
-righe con cursori unici e nessun cursore finto disegnato in Insert; split interni;
+righe con cursori unici e nessun cursore finto disegnato in Insert; yank/delete
+blockwise in Visual-Block con paste a blocco; split interni;
 finder; ricerca `/` smartcase con evidenziazione in tutti i pannelli ed Esc che
 la spegne; yank in clipboard di sistema; numeri relativi; status line vino aggiornata;
 dashboard con MRU reali, `:home` che scarica l'editor tenendo i buffer in cache,

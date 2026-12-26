@@ -53,7 +53,7 @@ Out of scope = not implemented, not documented.
 | `h j k l` / arrows / motions | extend selection |
 | `gg` | extend selection to the first line (Visual-Block keeps its column) |
 | `G` | extend selection to the last line (Visual-Block keeps its column; Visual/V-line extend to the end of the last line) |
-| `d` `x` `y` `c` | delete / delete / yank / change selection |
+| `d` `x` `y` `c` | delete / delete / yank / change selection (blockwise rectangle in Visual-Block; block paste with `p`) |
 | `u` `Ctrl-R` | undo / redo (restores the selection as it was) |
 | `/` | search prompt (selection extends to the match) |
 | `n` `N` | next / previous search match |
@@ -85,8 +85,8 @@ Cursors are always unique — colliding cursors merge.
 
 | Key | Command |
 |---|---|
-| `j` `k` / arrows | move menu selection |
-| `Enter` | activate selected menu item (Find File / New File / Quit) |
+| `j` `k` / arrows | move selection (menu, then recent files) |
+| `Enter` | activate selected menu item (Find File / New File / Quit) or open the selected recent file |
 | `n` | new file (name prompt) |
 | `f` | fuzzy finder |
 | `q` | quit (blocked while unsaved changes exist) |

@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 147 unit tests
+blood test                # 152 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -50,8 +50,9 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
   with uppercase letters matches exactly;
   `Esc` in Normal/Visual turns the highlight off (the pattern is kept, `n`/`N`
   turn it back on). In Insert `/` is a plain character.
-- Dashboard: wordmark + wine ascii art, menu (Find File / New File / Quit via
-  `j`/`k` + Enter), MRU (max 10), `n` new file, `f` finder, `q` quit (guarded).
+- Dashboard: wordmark + wine ascii art, menu (Find File / New File / Quit)
+  plus recent files (max 10) — `j`/`k` move through both, Enter activates,
+  `n` new file, `f` finder, `q` quit (guarded).
   If cached buffers have unsaved changes, a persistent line shows their names:
   `E: unsaved: <names> (reopen with :e <name>, then save with :w)`.
 - `:home` unloads the editor back to the dashboard but keeps buffers open in
