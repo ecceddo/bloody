@@ -126,6 +126,37 @@ pub fn Editor.settle_pending(mut e: Editor) {
     }
 }
 
+// Normal-mode snapshot of the current text: Enter commits it as an undo
+// boundary so u / Ctrl-R move one typed line at a time.
+priv fn insert_checkpoint(e: Editor) -> Snapshot {
+    let lines: Vec<str> = []
+    for l in e.buffer.lines { lines.push(l.clone()) }
+    let cursors: Vec<Cursor> = []
+    for c in e.buffer.cursors {
+        let len = e.buffer.lines[c.row].len()
+        let col = if len > 0 && c.col >= len { len - 1 } else { c.col }
+        cursors.push(Cursor { row: c.row, col: col })
+    }
+    Snapshot {
+        lines: move lines
+        cursors: move cursors
+        dirty: e.buffer.dirty
+        register: e.buffer.register.clone()
+        register_linewise: e.buffer.register_linewise
+        register_block: e.buffer.register_block
+        mode: .Normal
+        anchor: e.anchor
+        visual_origin: e.visual_origin
+    }
+}
+
+priv fn push_insert_boundary(mut e: Editor) {
+    let s = insert_checkpoint(e)
+    e.undo_stack.push(move s)
+    e.redo_stack.clear()
+    e.pending_insert = false
+}
+
 priv fn restore_snapshot(mut e: Editor, s: Snapshot) {
     let lines: Vec<str> = []
     for l in s.lines { lines.push(l.clone()) }
@@ -516,8 +547,19 @@ priv fn handle_insert(mut e: Editor, key: str) {
         return
     }
     if key == "\r" || key == "\n" {
-        Editor.mark_insert_edit(mut e)
-        Buffer.insert_newline(mut e.buffer)
+        if e.pending_insert {
+            // Enter is the first edit of this Insert session: the speculative
+            // snapshot covers the newline, and a new speculative snapshot
+            // starts the line after it.
+            Editor.mark_insert_edit(mut e)
+            Buffer.insert_newline(mut e.buffer)
+            let s = insert_checkpoint(e)
+            e.undo_stack.push(move s)
+            e.pending_insert = true
+        } else {
+            push_insert_boundary(mut e)
+            Buffer.insert_newline(mut e.buffer)
+        }
         return
     }
     if key == "\x7f" {

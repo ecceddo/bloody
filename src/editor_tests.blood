@@ -162,6 +162,43 @@ test "undo steps back through insert sessions like nvim" {
     assert Buffer.text(e.buffer) == "abcde"
 }
 
+test "enter ends an undo step per typed line" {
+    let e = Editor.from_text(.Some("n.txt"), "")
+    Editor.handle(mut e, "i")
+    feed(mut e, "ciao")
+    Editor.handle(mut e, "\r")
+    feed(mut e, "ciao")
+    Editor.handle(mut e, "\r")
+    feed(mut e, "ciao")
+    Editor.handle(mut e, "\r")
+    feed(mut e, "ciao")
+    Editor.handle(mut e, "\r")
+    feed(mut e, "ciao")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "ciao\nciao\nciao\nciao\nciao"
+    Editor.handle(mut e, "u")
+    assert e.mode == .Normal
+    assert Buffer.text(e.buffer) == "ciao\nciao\nciao\nciao"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "ciao\nciao\nciao"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "ciao\nciao"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "ciao"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == ""
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "ciao"
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "ciao\nciao"
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "ciao\nciao\nciao"
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "ciao\nciao\nciao\nciao"
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "ciao\nciao\nciao\nciao\nciao"
+}
+
 test "empty insert session leaves no undo step and keeps redo" {
     let e = Editor.from_text(.Some("n.txt"), "abc")
     Editor.handle(mut e, "x")

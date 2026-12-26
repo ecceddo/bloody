@@ -19,7 +19,7 @@ Out of scope = not implemented, not documented.
 | `dd` `yy` `cc` | delete / yank / change line |
 | `d` `y` `c` + motion | operator on motion (`dG`/`yG`/`cG` extend to end of file) |
 | `p` `P` | paste after / before |
-| `u` `Ctrl-R` | undo / redo (full snapshot: text, cursors, register, dirty, mode, anchor; history per buffer, survives pane switches and `:home` while cached; one Insert session = one step) |
+| `u` `Ctrl-R` | undo / redo (full snapshot: text, cursors, register, dirty, mode, anchor; history per buffer, survives pane switches and `:home` while cached; each `Enter` in Insert ends a step, so undo/redo move one typed line at a time) |
 | `/` | search prompt (overlay); all matches stay highlighted in every pane (hlsearch, smartcase) |
 | `n` `N` | next / previous search match (wraps) |
 | `v` | Visual |
@@ -40,7 +40,7 @@ Out of scope = not implemented, not documented.
 |---|---|
 | `Esc` | back to Normal (extra cursors collapse to the first) |
 | printable characters | insert text |
-| `Enter` | newline (at every cursor) |
+| `Enter` | newline (at every cursor); ends the current undo step |
 | `Backspace` | delete backwards (at every cursor) |
 | arrows | move cursors |
 | bracketed paste | paste text at the cursor(s) |

@@ -33,8 +33,9 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
   and redo (`Ctrl-R`) restore the pre-edit state exactly,
   including mode and selection anchor — also when pressed inside Visual.
   Undo history is per buffer: it follows buffer and pane switches and stays
-  available after `:home` while the buffer is cached. Each completed Insert
-  session is one undo step; an Insert session with no typed text adds none.
+  available after `:home` while the buffer is cached. In Insert, each `Enter`
+  ends the current undo step, so `u` / `Ctrl-R` remove or restore one typed
+  line at a time; an Insert session with no typed text adds none.
 - `G` lands at the start of the last line; operators with `G` (`dG`, …) still
   extend to the end of the file.
 - Buffers: `H` / `L` for previous / next buffer.
