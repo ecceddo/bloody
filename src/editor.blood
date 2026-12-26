@@ -239,6 +239,29 @@ priv fn operator_apply(mut e: Editor, op: str, m: Motion) {
     }
 }
 
+priv fn operator_text_object(mut e: Editor, op: str, obj: str) -> bool {
+    let (found, from, to) = Buffer.inner_text_object(e.buffer, obj)
+    if !found { return false }
+    match op {
+        "d" => {
+            Editor.push_undo(mut e)
+            Buffer.delete_range(mut e.buffer, from, to)
+            Buffer.set_cursor(mut e.buffer, from.row, from.col)
+        }
+        "y" => {
+            Buffer.yank_range(mut e.buffer, from, to)
+        }
+        "c" => {
+            Editor.push_undo(mut e)
+            Buffer.delete_range(mut e.buffer, from, to)
+            Buffer.set_cursor(mut e.buffer, from.row, from.col)
+            e.mode = .Insert
+        }
+        _ => { return false }
+    }
+    true
+}
+
 priv fn operator_line(mut e: Editor, op: str) {
     match op {
         "d" => {
@@ -413,10 +436,23 @@ priv fn handle_normal(mut e: Editor, key: str) {
         let base = pending[0..1].clone()
         let op = op_name(base)
         if op != "" {
+            if pending.len() == 2 && pending[1..2] == "i" {
+                if key.len() == 1 && key != "\x1b" {
+                    if operator_text_object(mut e, op, key.clone()) {
+                        e.last_cmd = "${pending}${key}"
+                    }
+                }
+                e.pending = ""
+                return
+            }
             if key == base {
                 operator_line(mut e, op)
                 e.last_cmd = "${pending}${key}"
                 e.pending = ""
+                return
+            }
+            if pending.len() == 1 && key == "i" {
+                e.pending = "${pending}i"
                 return
             }
             if pending.len() == 1 && key == "g" {

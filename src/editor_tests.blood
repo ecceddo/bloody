@@ -116,6 +116,177 @@ test "core editor operators d y c with motions" {
     assert Buffer.text(e3.buffer) == "world"
 }
 
+test "ciw changes the inner word" {
+    let e = Editor.from_text(.Some("t.txt"), "hello world")
+    e.buffer.cursors[0] = Cursor { row: 0, col: 7 }
+    feed(mut e, "ciw")
+    assert e.mode == .Insert
+    assert Buffer.text(e.buffer) == "hello "
+    assert e.buffer.register == "world"
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 6 }
+    assert Editor.cmd_display(e) == "ciw"
+    feed(mut e, "there")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "hello there"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "hello world"
+    assert e.mode == .Normal
+
+    let ws = Editor.from_text(.Some("t.txt"), "foo   bar")
+    ws.buffer.cursors[0] = Cursor { row: 0, col: 4 }
+    feed(mut ws, "ciw")
+    assert ws.mode == .Insert
+    assert ws.buffer.register == "   "
+    assert Buffer.text(ws.buffer) == "foobar"
+}
+
+test "ci delimiter changes inside any enclosing pair" {
+    let inner = Editor.from_text(.Some("t.txt"), "foo(bar(baz)qux)")
+    inner.buffer.cursors[0] = Cursor { row: 0, col: 9 }
+    feed(mut inner, "ci(")
+    assert inner.mode == .Insert
+    assert inner.buffer.register == "baz"
+    assert Buffer.text(inner.buffer) == "foo(bar()qux)"
+    assert inner.buffer.cursors[0] == Cursor { row: 0, col: 8 }
+    feed(mut inner, "X")
+    Editor.handle(mut inner, "\x1b")
+    assert Buffer.text(inner.buffer) == "foo(bar(X)qux)"
+
+    let outer = Editor.from_text(.Some("t.txt"), "foo(bar(baz)qux)")
+    outer.buffer.cursors[0] = Cursor { row: 0, col: 5 }
+    feed(mut outer, "ci)")
+    assert outer.mode == .Insert
+    assert outer.buffer.register == "bar(baz)qux"
+    assert Buffer.text(outer.buffer) == "foo()"
+
+    let sq = Editor.from_text(.Some("t.txt"), "arr[i + 1] = 0")
+    sq.buffer.cursors[0] = Cursor { row: 0, col: 5 }
+    feed(mut sq, "ci]")
+    assert sq.buffer.register == "i + 1"
+    assert Buffer.text(sq.buffer) == "arr[] = 0"
+    assert sq.buffer.cursors[0] == Cursor { row: 0, col: 4 }
+
+    let brace = Editor.from_text(.Some("t.txt"), "x{abc}y")
+    brace.buffer.cursors[0] = Cursor { row: 0, col: 3 }
+    feed(mut brace, "ci{")
+    assert brace.buffer.register == "abc"
+    assert Buffer.text(brace.buffer) == "x{}y"
+
+    let angle = Editor.from_text(.Some("t.txt"), "<hi>")
+    angle.buffer.cursors[0] = Cursor { row: 0, col: 2 }
+    feed(mut angle, "ci>")
+    assert angle.buffer.register == "hi"
+    assert Buffer.text(angle.buffer) == "<>"
+
+    let quote = Editor.from_text(.Some("t.txt"), "a \"one\" b \"two\" c")
+    quote.buffer.cursors[0] = Cursor { row: 0, col: 12 }
+    feed(mut quote, "ci\"")
+    assert quote.mode == .Insert
+    assert quote.buffer.register == "two"
+    assert Buffer.text(quote.buffer) == "a \"one\" b \"\" c"
+    assert quote.buffer.cursors[0] == Cursor { row: 0, col: 11 }
+    feed(mut quote, "X")
+    Editor.handle(mut quote, "\x1b")
+    assert Buffer.text(quote.buffer) == "a \"one\" b \"X\" c"
+
+    let single = Editor.from_text(.Some("t.txt"), "a 'xy' b")
+    single.buffer.cursors[0] = Cursor { row: 0, col: 4 }
+    feed(mut single, "ci'")
+    assert single.buffer.register == "xy"
+    assert Buffer.text(single.buffer) == "a '' b"
+
+    let generic = Editor.from_text(.Some("t.txt"), "a |xy| b")
+    generic.buffer.cursors[0] = Cursor { row: 0, col: 4 }
+    feed(mut generic, "ci|")
+    assert generic.buffer.register == "xy"
+    assert Buffer.text(generic.buffer) == "a || b"
+
+    let empty = Editor.from_text(.Some("t.txt"), "foo()")
+    empty.buffer.cursors[0] = Cursor { row: 0, col: 4 }
+    feed(mut empty, "ci(")
+    assert empty.mode == .Insert
+    assert Buffer.text(empty.buffer) == "foo()"
+    assert empty.buffer.cursors[0] == Cursor { row: 0, col: 4 }
+    feed(mut empty, "X")
+    Editor.handle(mut empty, "\x1b")
+    assert Buffer.text(empty.buffer) == "foo(X)"
+
+    let missing = Editor.from_text(.Some("t.txt"), "abc")
+    missing.buffer.cursors[0] = Cursor { row: 0, col: 1 }
+    feed(mut missing, "ci(")
+    assert missing.mode == .Normal
+    assert missing.pending == ""
+    assert Buffer.text(missing.buffer) == "abc"
+    assert missing.buffer.register == ""
+}
+
+test "diw and yiw work on the inner word" {
+    let d = Editor.from_text(.Some("t.txt"), "hello world")
+    d.buffer.cursors[0] = Cursor { row: 0, col: 7 }
+    feed(mut d, "diw")
+    assert d.mode == .Normal
+    assert Buffer.text(d.buffer) == "hello "
+    assert d.buffer.register == "world"
+    assert d.buffer.cursors[0] == Cursor { row: 0, col: 6 }
+    assert Editor.cmd_display(d) == "diw"
+    Editor.handle(mut d, "u")
+    assert Buffer.text(d.buffer) == "hello world"
+
+    let y = Editor.from_text(.Some("t.txt"), "hello world")
+    y.buffer.cursors[0] = Cursor { row: 0, col: 7 }
+    feed(mut y, "yiw")
+    assert y.mode == .Normal
+    assert Buffer.text(y.buffer) == "hello world"
+    assert y.buffer.register == "world"
+    assert !y.buffer.register_linewise
+    assert y.buffer.cursors[0] == Cursor { row: 0, col: 6 }
+    assert Editor.cmd_display(y) == "yiw"
+}
+
+test "di and yi delimiter text objects work generally" {
+    let d = Editor.from_text(.Some("t.txt"), "a \"one\" b \"two\" c")
+    d.buffer.cursors[0] = Cursor { row: 0, col: 12 }
+    feed(mut d, "di\"")
+    assert d.mode == .Normal
+    assert Buffer.text(d.buffer) == "a \"one\" b \"\" c"
+    assert d.buffer.register == "two"
+    assert d.buffer.cursors[0] == Cursor { row: 0, col: 11 }
+
+    let y = Editor.from_text(.Some("t.txt"), "foo(bar)")
+    y.buffer.cursors[0] = Cursor { row: 0, col: 5 }
+    feed(mut y, "yi(")
+    assert y.mode == .Normal
+    assert Buffer.text(y.buffer) == "foo(bar)"
+    assert y.buffer.register == "bar"
+    assert y.buffer.cursors[0] == Cursor { row: 0, col: 4 }
+
+    let sq = Editor.from_text(.Some("t.txt"), "arr[i + 1] = 0")
+    sq.buffer.cursors[0] = Cursor { row: 0, col: 5 }
+    feed(mut sq, "di]")
+    assert Buffer.text(sq.buffer) == "arr[] = 0"
+    assert sq.buffer.register == "i + 1"
+
+    let brace = Editor.from_text(.Some("t.txt"), "x{abc}y")
+    brace.buffer.cursors[0] = Cursor { row: 0, col: 3 }
+    feed(mut brace, "yi{")
+    assert Buffer.text(brace.buffer) == "x{abc}y"
+    assert brace.buffer.register == "abc"
+
+    let generic = Editor.from_text(.Some("t.txt"), "a |xy| b")
+    generic.buffer.cursors[0] = Cursor { row: 0, col: 4 }
+    feed(mut generic, "yi|")
+    assert Buffer.text(generic.buffer) == "a |xy| b"
+    assert generic.buffer.register == "xy"
+
+    let missing = Editor.from_text(.Some("t.txt"), "abc")
+    missing.buffer.cursors[0] = Cursor { row: 0, col: 1 }
+    feed(mut missing, "di(")
+    assert missing.mode == .Normal
+    assert missing.pending == ""
+    assert Buffer.text(missing.buffer) == "abc"
+    assert missing.buffer.register == ""
+}
+
 test "core editor paste p P" {
     let e = Editor.from_text(.None, "one\ntwo")
     Editor.handle(mut e, "y")

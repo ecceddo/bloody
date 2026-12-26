@@ -308,6 +308,115 @@ priv fn word_end(b: Buffer, c: Cursor) -> Cursor {
     }
 }
 
+// --- inner text objects ---
+
+priv fn inner_word_range(line: str, cur_col: u64) -> (bool, u64, u64) {
+    if line.is_empty() { return (false, 0, 0) }
+    let len = line.len()
+    let raw = core_min_u64(cur_col, len)
+    let pos = if raw >= len { prev_char(line, len) } else { line.floor_char_boundary(raw) }
+    let space = line.byte(pos) <= 32
+    let start = pos
+    while start > 0 {
+        let pv = prev_char(line, start)
+        if (line.byte(pv) <= 32) != space { break }
+        start = pv
+    }
+    let end = next_char(line, pos)
+    while end < len {
+        if (line.byte(end) <= 32) != space { break }
+        let nx = next_char(line, end)
+        if nx <= end { break }
+        end = nx
+    }
+    (true, start, end)
+}
+
+priv fn delimiter_pair(ch: u8) -> (u8, u8) {
+    if ch == 40 || ch == 41 { return (40u8, 41u8) }
+    if ch == 91 || ch == 93 { return (91u8, 93u8) }
+    if ch == 123 || ch == 125 { return (123u8, 125u8) }
+    if ch == 60 || ch == 62 { return (60u8, 62u8) }
+    (ch, ch)
+}
+
+priv fn find_bracket_pair(line: str, cur: u64, open_b: u8, close_b: u8) -> (bool, u64, u64) {
+    let stack: Vec<u64> = []
+    let found = false
+    let best_open = 0u64
+    let best_close = 0u64
+    for i in 0..line.len() {
+        let ch = line.byte(i)
+        if ch == open_b {
+            stack.push(i)
+        } else if ch == close_b && stack.len() > 0 {
+            let o = stack.pop() ?? 0
+            if o <= cur && cur <= i {
+                if !found || o >= best_open {
+                    found = true
+                    best_open = o
+                    best_close = i
+                }
+            }
+        }
+    }
+    (found, best_open, best_close)
+}
+
+priv fn is_escaped_byte(line: str, i: u64) -> bool {
+    let count = 0u64
+    let k = i
+    while k > 0 {
+        let pv = k - 1
+        if line.byte(pv) != 92 { break }
+        count += 1
+        k = pv
+    }
+    count % 2 == 1
+}
+
+priv fn find_same_delim_pair(line: str, cur: u64, q: u8) -> (bool, u64, u64) {
+    let positions: Vec<u64> = []
+    for i in 0..line.len() {
+        if line.byte(i) == q && !is_escaped_byte(line, i) { positions.push(i) }
+    }
+    let p = 0u64
+    while p + 1 < positions.len() {
+        let o = positions[p]
+        let cl = positions[p + 1]
+        if o <= cur && cur <= cl { return (true, o, cl) }
+        p += 2
+    }
+    (false, 0, 0)
+}
+
+pub fn Buffer.inner_text_object(b: Buffer, obj: str) -> (bool, Cursor, Cursor) {
+    let none = Cursor { row: 0, col: 0 }
+    if obj.len() != 1 { return (false, none, none) }
+    let cur = Buffer.primary_cursor(b)
+    let row = cur.row
+    if row >= b.lines.len() { return (false, none, none) }
+    let line = b.lines[row].clone()
+    if line.is_empty() { return (false, none, none) }
+    let ch = obj.byte(0)
+    if ch == 119 {
+        let (found, s, e) = inner_word_range(line, cur.col)
+        if !found { return (false, none, none) }
+        return (true, Cursor { row: row, col: s }, Cursor { row: row, col: e })
+    }
+    let (open_b, close_b) = delimiter_pair(ch)
+    let pos = core_min_u64(cur.col, line.len())
+    let (found, o, cl) = if open_b == close_b {
+        find_same_delim_pair(line, pos, open_b)
+    } else {
+        find_bracket_pair(line, pos, open_b, close_b)
+    }
+    if !found { return (false, none, none) }
+    let inner_start = o + 1
+    let inner_end = if cl > inner_start { cl } else { inner_start }
+    (true, Cursor { row: row, col: inner_start }, Cursor { row: row, col: inner_end })
+}
+
 // --- multi-cursor ---
 
 // Multicursor invariant (Zed-style): cursors are unique; coincident
