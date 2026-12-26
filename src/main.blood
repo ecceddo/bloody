@@ -32,6 +32,7 @@ pub struct App {
     pub name_input: str = ""
     pub search_input: str = ""
     pub next_key: u64 = 1
+    pub mouse_drag: bool = false
 }
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
@@ -82,6 +83,7 @@ pub fn App.propagate_live(mut app: App) {
     }
     if group.is_empty() { return }
     let src = app.editor.buffer.clone()
+    let focus_state = app.views.get_cloned(focus) ?? ViewState.new()
     let nm = src.name()
     if src.path is .Some(_) {
         if !app.buffer_names.contains(nm.clone()) { app.buffer_names.push(nm.clone()) }
@@ -102,6 +104,9 @@ pub fn App.propagate_live(mut app: App) {
                                 s.buffer.register_linewise = src.register_linewise
                                 s.buffer.register_block = src.register_block
                                 app.panes.insert(i, s)
+                                let vst = app.views.get_cloned(i) ?? ViewState.new()
+                                vst.scroll_x = focus_state.scroll_x
+                                app.views.insert(i, vst)
                             }
                         }
                         .None => {}
@@ -136,6 +141,89 @@ pub fn App.focus_move(mut app: App, dir: Focus) {
         App.load_pane(mut app, app.layout.focus)
         app.editor.message = ""
     }
+}
+
+pub fn App.focus_to(mut app: App, id: u64) {
+    if id == app.layout.focus { return }
+    App.sync_active_pane(mut app)
+    if app.layout.focus_id(id) {
+        App.load_pane(mut app, app.layout.focus)
+        app.editor.message = ""
+    }
+}
+
+pub fn App.handle_mouse(mut app: App, button: u64, x: u64, y: u64, released: bool) {
+    if !(app.editor.overlay is .None) { return }
+    let panes = app.layout.rects(app.body_area)
+    if panes.is_empty() { return }
+    if button == 64 || button == 65 {
+        if released { return }
+        let target: Option<Pane> = .None
+        for p in panes {
+            if x >= p.area.x && x < p.area.right() && y >= p.area.y && y < p.area.bottom() { target = .Some(p) }
+        }
+        let pane = match target {
+            .Some(p) => p
+            .None => return
+        }
+        let inner = if panes.len() > 1 { pane.area.inner(1, 1) } else { pane.area }
+        let total = if pane.id == app.layout.focus {
+            app.editor.buffer.lines.len()
+        } else {
+            let slot = app.panes.get_cloned(pane.id)
+            match slot {
+                .Some(s) => s.buffer.lines.len()
+                .None => app.editor.buffer.lines.len()
+            }
+        }
+        let max_scroll = if total > inner.h { total - inner.h } else { 0 }
+        let st = app.views.get_cloned(pane.id) ?? ViewState.new()
+        if button == 64 {
+            st.scroll = if st.scroll > 3 { st.scroll - 3 } else { 0 }
+        } else {
+            st.scroll = if st.scroll + 3 > max_scroll { max_scroll } else { st.scroll + 3 }
+        }
+        app.views.insert(pane.id, st)
+        return
+    }
+    if released {
+        if button == 0 { app.mouse_drag = false }
+        return
+    }
+    if button >= 32 && button < 64 {
+        if app.mouse_drag { let _ = app.layout.drag_to(app.body_area, x, y) }
+        return
+    }
+    if button != 0 { return }
+    if app.layout.drag_resize(app.body_area, x, y) {
+        app.mouse_drag = true
+        return
+    }
+    app.mouse_drag = false
+    let target2: Option<Pane> = .None
+    for p in panes {
+        if x >= p.area.x && x < p.area.right() && y >= p.area.y && y < p.area.bottom() { target2 = .Some(p) }
+    }
+    let pane = match target2 {
+        .Some(p) => p
+        .None => return
+    }
+    let was_insert = app.editor.mode is .Insert
+    App.focus_to(mut app, pane.id)
+    if was_insert { app.editor.mode = .Insert }
+    let inner = if panes.len() > 1 { pane.area.inner(1, 1) } else { pane.area }
+    if x < inner.x || x >= inner.right() || y < inner.y || y >= inner.bottom() { return }
+    let st = app.views.get_cloned(pane.id) ?? ViewState.new()
+    let total = app.editor.buffer.lines.len()
+    if total == 0 { return }
+    let row = st.scroll + (y - inner.y)
+    if row >= total { row = total - 1 }
+    let line = app.editor.buffer.lines[row].clone()
+    let num_w = if count_digits(total) + 1 > 3 { count_digits(total) + 1 } else { 3 }
+    let text_x = inner.x + min_u(num_w + 1, inner.w)
+    let cell_off = if x > text_x { x - text_x } else { 0 }
+    let byte_col = grapheme_byte_col(line, st.scroll_x + cell_off)
+    Buffer.set_cursor(mut app.editor.buffer, row, byte_col)
 }
 
 pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
@@ -847,8 +935,13 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
             let num_w = if count_digits(total) + 1 > 3 { count_digits(total) + 1 } else { 3 }
             let text_x = view_area.x + min_u(num_w + 1, view_area.w)
             let disp = cur.row - state.scroll
-            if cur.row >= state.scroll && disp < view_area.h && text_x + cur.col < view_area.right() {
-                frame.cursor = .Some((text_x + cur.col, view_area.y + disp))
+            let cur_row = if cur.row < total { cur.row } else { total - 1 }
+            let ccell = grapheme_cell_col(app.editor.buffer.lines[cur_row].clone(), cur.col)
+            if cur.row >= state.scroll && disp < view_area.h && ccell >= state.scroll_x {
+                let cx = text_x + (ccell - state.scroll_x)
+                if cx < view_area.right() {
+                    frame.cursor = .Some((cx, view_area.y + disp))
+                }
             }
         }
         app.views.insert(pane.id, state)
@@ -1014,8 +1107,8 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
     defer { let _ = std.os.into_raw(move fd) }
     let saved = std.sys.Tty.raw_mode(fd)?
     defer { std.sys.Tty.restore(fd, saved) ?? () }
-    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[2 q")?
-    defer { std.sys.Stdio.write_out("\x1b[0 q\x1b[?2004l\x1b[?25h\x1b[?1049l") ?? () }
+    std.sys.Stdio.write_out("\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[2 q")?
+    defer { std.sys.Stdio.write_out("\x1b[0 q\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[?1049l") ?? () }
     let last_insert = false
     let term = batatui.Terminal {}
     let redraw = true
@@ -1080,6 +1173,10 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
             if ev is .Key(k) {
                 if k == "\x03" || k == "\x04" { app.quit = true; break }
                 App.handle_key(mut app, k)
+                redraw = true
+            } else if ev is .Mouse { button: btn, x: mx, y: my, released: rel } {
+                App.handle_mouse(mut app, btn, mx, my, rel)
+                term.previous = batatui.Buffer.new(batatui.Rect {})
                 redraw = true
             } else if ev is .Paste(text) {
                 App.apply_paste(mut app, text)
@@ -1543,5 +1640,56 @@ test "edits propagate live to panes on the same buffer" {
     App.propagate_live(mut app)
     App.focus_move(mut app, .Left)
     assert Buffer.text(app.editor.buffer) == "hi"
+}
+
+test "mouse click focuses pane and places cursor, wheel scrolls pane" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "abc")
+    for i in 0..29 {
+        app.editor.buffer.lines.push("line".clone())
+    }
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+    assert app.layout.focus == 1
+
+    App.handle_mouse(mut app, 0, 6, 3, false)
+    assert app.layout.focus == 0
+    assert app.editor.buffer.cursors[0] == Cursor { row: 2, col: 1 }
+
+    App.handle_mouse(mut app, 65, 10, 5, false)
+    let st = app.views.get_cloned(0) ?? ViewState.new()
+    assert st.scroll == 3
+}
+
+test "horizontal scroll follows the focused pane in both split panes" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "x")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+    Editor.handle(mut app.editor, "i")
+    for i in 0..50 {
+        Editor.handle(mut app.editor, "a")
+        App.propagate_live(mut app)
+    }
+    let area = batatui.rect(0, 0, 80, 24)
+    let f = batatui.Terminal {}.frame(area)
+    draw_app(mut f, mut app)
+    let st_focus = app.views.get_cloned(1) ?? ViewState.new()
+    let st_other = app.views.get_cloned(0) ?? ViewState.new()
+    assert st_focus.scroll_x > 0
+    assert st_other.scroll_x == st_focus.scroll_x
+    assert f.cursor == .Some((77, 4))
 }
 

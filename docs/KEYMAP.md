@@ -104,6 +104,14 @@ If cached buffers have unsaved changes, the dashboard shows a persistent line:
 | `Enter` | confirm (starts editing in Insert) |
 | `Esc` | cancel, back to dashboard |
 
+## Mouse
+
+| Action | Command |
+|---|---|
+| click in a pane | focus that pane and place the cursor at the click position |
+| mouse wheel over a pane | scroll that pane (3 lines per notch) |
+| drag a pane divider | resize the split at the divider, like `Ctrl-W +`/`-` on its ratio |
+
 ## Picker (overlay)
 
 | Key | Command |

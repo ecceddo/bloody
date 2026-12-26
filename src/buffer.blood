@@ -118,6 +118,31 @@ pub fn pattern_matches_at(line: str, col: u64, q: str) -> bool {
     true
 }
 
+pub fn grapheme_cell_col(line: str, byte_col: u64) -> u64 {
+    let target = line.floor_char_boundary(core_min_u64(byte_col, line.len()))
+    let cell = 0u64
+    let col = 0u64
+    while col < target {
+        let nx = std.text.next_grapheme(line, col)
+        if nx <= col { break }
+        col = nx
+        cell += 1
+    }
+    cell
+}
+
+pub fn grapheme_byte_col(line: str, cell_col: u64) -> u64 {
+    let cell = 0u64
+    let col = 0u64
+    while cell < cell_col && col < line.len() {
+        let nx = std.text.next_grapheme(line, col)
+        if nx <= col { break }
+        col = nx
+        cell += 1
+    }
+    col
+}
+
 pub fn Buffer.primary_cursor(b: Buffer) -> Cursor {
     Buffer.clamp_cursor(b, b.cursors[0])
 }

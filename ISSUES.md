@@ -28,6 +28,6 @@
 - Undo/redo: stack globale dell'Editor, non per-buffer/pannello — dopo un cambio
   buffer o pannello, `u` può ripristinare uno snapshot di un altro buffer nel
   pannello corrente (da spostare in `PaneState`).
-- Vista: niente scroll orizzontale (su righe più lunghe del pannello il cursore
-  terminale in Insert viene soppresso oltre il bordo destro); le colonne sono
-  offset in byte usati come celle, quindi i caratteri wide/unicode si disallineano.
+- Vista: colonne a grafemi (1 cella/grapheme per cursori, selezioni e ricerca,
+  scroll orizzontale presente); i caratteri wide (CJK, 2 celle reali in terminale)
+  si disallineano ancora.

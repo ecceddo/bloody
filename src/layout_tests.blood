@@ -88,3 +88,15 @@ test "layout focus_id rejects dead or unknown leaves" {
     assert LayoutTree.focus_id(mut t, right)
     assert t.focus == right
 }
+
+test "layout drag_resize follows the divider position" {
+    let t = LayoutTree.single()
+    LayoutTree.create(mut t, .Horizontal)
+    let area = batatui.rect(0, 0, 80, 24)
+    assert LayoutTree.drag_resize(mut t, area, 40, 5)
+    assert LayoutTree.drag_to(mut t, area, 48, 5)
+    let panes = LayoutTree.rects(t, area)
+    assert panes[0].area.w == 48
+    assert !LayoutTree.drag_resize(mut t, area, 10, 5)
+    assert !LayoutTree.drag_to(mut t, area, 200, 5)
+}

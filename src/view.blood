@@ -26,6 +26,7 @@ pub fn Selection.block(start: Cursor, end: Cursor) -> Selection {
 pub struct ViewState {
     pub scroll: u64 = 0
     pub scrolloff: u64 = 3
+    pub scroll_x: u64 = 0
 }
 
 pub fn ViewState.new() -> ViewState {
@@ -103,44 +104,76 @@ priv fn cursor_in_search(w: BufferView, c: Cursor) -> bool {
     false
 }
 
-priv fn paint_search(w: BufferView, i: u64, text_x: u64, text_w: u64, mut b: batatui.Buffer, y: u64) {
+priv fn paint_search(w: BufferView, i: u64, text_x: u64, text_w: u64, sx: u64, mut b: batatui.Buffer, y: u64) {
     let q = w.search.clone()
     if q.is_empty() || i >= w.lines.len() { return }
     let line = w.lines[i].clone()
+    let qw = grapheme_cell_col(q.clone(), q.len())
     let col = 0u64
+    let cell = 0u64
     while col + q.len() <= line.len() {
-        if pattern_matches_at(line, col, q) && col < text_w {
-            let wdt = if col + q.len() > text_w { text_w - col } else { q.len() }
-            b.paint(batatui.rect(text_x + col, y, wdt, 1), theme.search_hl())
+        if pattern_matches_at(line, col, q) && cell >= sx && cell < sx + text_w {
+            let wdt = if cell + qw > sx + text_w { sx + text_w - cell } else { qw }
+            b.paint(batatui.rect(text_x + (cell - sx), y, wdt, 1), theme.search_hl())
         }
         let nx = std.text.next_grapheme(line, col)
         if nx <= col { break }
         col = nx
+        cell += 1
     }
 }
 
-priv fn apply_selection(w: BufferView, i: u64, text_x: u64, text_w: u64, mut b: batatui.Buffer, y: u64) {
+priv fn visible_spans(spans: Vec<batatui.Span>, start: u64, max_cells: u64) -> Vec<batatui.Span> {
+    let out: Vec<batatui.Span> = []
+    let cell = 0u64
+    for sp in spans {
+        let content = sp.content.clone()
+        let scells = grapheme_cell_col(content.clone(), content.len())
+        let s0 = cell
+        let s1 = cell + scells
+        cell = s1
+        if s1 <= start { continue }
+        if s0 >= start + max_cells { break }
+        let from_local = if s0 > start { 0 } else { start - s0 }
+        let to_local = if s1 > start + max_cells { start + max_cells - s0 } else { scells }
+        let fb = grapheme_byte_col(content.clone(), from_local)
+        let tb = grapheme_byte_col(content.clone(), to_local)
+        if tb > fb {
+            out.push(batatui.Span { content: content[fb..tb].clone(), style: sp.style })
+        }
+    }
+    out
+}
+
+priv fn apply_selection(w: BufferView, i: u64, text_x: u64, text_w: u64, sx: u64, mut b: batatui.Buffer, y: u64) {
     if w.selection is .Some(sel) {
+        let line = w.lines[i].clone()
         if sel.kind is .Block {
             let r0 = min_u64(sel.start.row, sel.end.row)
             let r1 = if sel.start.row > sel.end.row { sel.start.row } else { sel.end.row }
-            let c0 = min_u64(sel.start.col, sel.end.col)
-            let c1 = if sel.start.col > sel.end.col { sel.start.col } else { sel.end.col }
+            let c0b = min_u64(sel.start.col, sel.end.col)
+            let c1b = if sel.start.col > sel.end.col { sel.start.col } else { sel.end.col }
+            let c0 = grapheme_cell_col(line.clone(), c0b)
+            let c1 = grapheme_cell_col(line, c1b)
             if i >= r0 && i <= r1 {
-                let span = min_u64(text_w, c1 + 1)
-                if c0 < span {
-                    b.paint(batatui.rect(text_x + c0, y, span - c0, 1), theme.selected())
+                let vend = if c1 + 1 > sx { c1 + 1 - sx } else { 0 }
+                let span = min_u64(text_w, vend)
+                let v0 = if c0 > sx { c0 - sx } else { 0 }
+                if v0 < span {
+                    b.paint(batatui.rect(text_x + v0, y, span - v0, 1), theme.selected())
                 }
             }
         } else {
             let s = if row_before(sel.start, sel.end) { sel.start } else { sel.end }
             let e = if row_before(sel.start, sel.end) { sel.end } else { sel.start }
             if i >= s.row && i <= e.row {
-                let c0 = if i == s.row { s.col } else { 0 }
-                let c1 = if i == e.row { e.col } else { text_w }
-                let span = min_u64(text_w, c1)
-                if c0 < span {
-                    b.paint(batatui.rect(text_x + c0, y, span - c0, 1), theme.selected())
+                let c0 = grapheme_cell_col(line.clone(), if i == s.row { s.col } else { 0 })
+                let c1 = grapheme_cell_col(line, if i == e.row { e.col } else { line.len() })
+                let v0 = if c0 > sx { c0 - sx } else { 0 }
+                let v1 = if c1 > sx { c1 - sx } else { 0 }
+                let span = min_u64(text_w, v1)
+                if v0 < span {
+                    b.paint(batatui.rect(text_x + v0, y, span - v0, 1), theme.selected())
                 }
             }
         }
@@ -177,6 +210,15 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
         let num_w = if digits(total) + 1 > 3 { digits(total) + 1 } else { 3 }
         let text_x = area.x + min_u64(num_w + 1, area.w)
         let text_w = if area.w > num_w + 1 { area.w - num_w - 1 } else { 0 }
+        if text_w > 0 && w.active {
+            let primary_line = w.lines[row].clone()
+            let pcell = grapheme_cell_col(primary_line, primary.col)
+            if pcell < state.scroll_x {
+                state.scroll_x = pcell
+            } else if pcell >= state.scroll_x + text_w {
+                state.scroll_x = pcell - text_w + 1
+            }
+        }
 
         let selecting = w.mode is .Visual || w.mode is .VisualBlock
         for disp in 0..h {
@@ -200,14 +242,17 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
                     } else {
                         w.spans[i].clone()
                     }
-                    let ln = batatui.Line { spans: use_spans }
+                    let vis = visible_spans(use_spans, state.scroll_x, text_w)
+                    let ln = batatui.Line { spans: vis }
                     batatui.Line.render(ln, tr, mut b)
                 } else {
                     let line = w.lines[i].clone()
-                    let _ = b.write(tr, line, row_style)
+                    let from_byte = grapheme_byte_col(line.clone(), state.scroll_x)
+                    let vis_line = line[from_byte..line.len()].clone()
+                    let _ = b.write(tr, vis_line, row_style)
                 }
-                paint_search(w, i, text_x, text_w, mut b, y)
-                apply_selection(w, i, text_x, text_w, mut b, y)
+                paint_search(w, i, text_x, text_w, state.scroll_x, mut b, y)
+                apply_selection(w, i, text_x, text_w, state.scroll_x, mut b, y)
             }
         }
 
@@ -220,7 +265,12 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             let disp = c.row - top
             let y = area.y + disp
             if text_w == 0 { continue }
-            let col = if c.col < text_w { c.col } else if text_w > 0 { text_w - 1 } else { 0 }
+            if c.row >= w.lines.len() { continue }
+            let cline = w.lines[c.row].clone()
+            let bcell = grapheme_cell_col(cline, c.col)
+            if bcell < state.scroll_x { continue }
+            let col = bcell - state.scroll_x
+            if col >= text_w { continue }
             if w.mode is .Insert {
                 // No cursors drawn here: the primary cursor is the real
                 // terminal bar placed by the caller; secondary rows show

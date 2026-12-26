@@ -173,6 +173,40 @@ test "search highlights every match in the view" {
     assert f2.buffer.cells[f2.buffer.index(4 + 0, 0)].style.bg == theme.search_hl().bg
 }
 
+test "view horizontal scroll keeps the cursor visible" {
+    let buf = Buffer.from_text(.Some("t.txt"), "abcdefghijklmnopqrstuvwxyz0123")
+    buf.cursors[0] = Cursor { row: 0, col: 25 }
+    let v = BufferView.from_buffer(buf, .Normal)
+    let area = batatui.rect(0, 0, 20, 1)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    assert st.scroll_x == 10
+    assert f.buffer.cells[f.buffer.index(4, 0)].symbol == "k"
+    assert f.buffer.cells[f.buffer.index(19, 0)].style.bg == theme.cursor().bg
+
+    let v2 = BufferView.from_buffer(buf, .Normal)
+    v2.cursors[0] = Cursor { row: 0, col: 25 }
+    v2.spans = [[batatui.Span { content: "abcdefghijklmnopqrstuvwxyz0123", style: theme.base() }]]
+    let f2 = batatui.Terminal {}.frame(area)
+    let st2 = ViewState.new()
+    f2.render_stateful_widget(v2, area, mut st2)
+    assert f2.buffer.cells[f2.buffer.index(4, 0)].symbol == "k"
+    assert f2.buffer.cells[f2.buffer.index(19, 0)].symbol == "z"
+}
+
+test "view cursor cells count graphemes not bytes" {
+    let buf = Buffer.from_text(.Some("t.txt"), "èxy")
+    buf.cursors[0] = Cursor { row: 0, col: 2 }
+    let v = BufferView.from_buffer(buf, .Normal)
+    let area = batatui.rect(0, 0, 20, 1)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    assert f.buffer.cells[f.buffer.index(5, 0)].style.bg == theme.cursor().bg
+    assert f.buffer.cells[f.buffer.index(6, 0)].style.bg != theme.cursor().bg
+}
+
 test "inactive pane view draws no cursors" {
     let buf = Buffer.from_text(.Some("t.txt"), "abc\ndef")
     let v = BufferView.from_buffer(buf, .Normal)
