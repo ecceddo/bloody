@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 152 unit tests
+blood test                # 176 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -22,7 +22,7 @@ blood build -o ./bloody
 ```
 
 Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:qa!`,
-`:bd`, `:bnext`, `:bprev`, `:home` / `:h` (back to the dashboard).
+`:bd`, `:bd!`, `:bnext`, `:bprev`, `:home` / `:h` (back to the dashboard).
 
 - Quit guards: `:q` / `:qa` (and `q` on the dashboard) are blocked while unsaved
   changes exist — in the loaded buffer or in the buffer cache — with
@@ -38,6 +38,14 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
   line at a time; an Insert session with no typed text adds none.
 - `G` lands at the start of the last line; operators with `G` (`dG`, …) still
   extend to the end of the file.
+- Operators with motions and inner text objects: `dw`, `dG`, `cw`, …;
+  `diw` / `ciw` / `yiw` delete / change / yank the word (or whitespace run)
+  under the cursor; `di<char>` / `ci<char>` / `yi<char>` work inside the
+  innermost enclosing pair on the current line (`()`, `[]`, `{}`, `<>`,
+  quotes, or any same-character pair).
+- Wide graphemes (CJK, emoji) are measured in terminal cells, so cursors,
+  selections, search highlights, horizontal scroll and mouse clicks stay
+  aligned on lines with double-width characters.
 - Buffers: `H` / `L` for previous / next buffer.
 - Internal splits: `Ctrl-W s` (horizontal, stacked) and `Ctrl-W v`
   (vertical, side by side); `:q` (or `Ctrl-W c`) closes the focused
@@ -81,6 +89,10 @@ One wine palette lives in `src/theme.blood` (no magic colors elsewhere):
   status line band, current-line highlight, borders, dirty marker, warnings.
 - `wine_bright` #93304a — selection, active tab, active picker/dashboard row.
 - Plum #2a1626 — inactive tabs only.
+- `search_hl` amber #ffe6a3 on black bold — search matches, distinct from
+  selection and the current line.
+- Red #ff4258 — errors and the Normal badge; diagnostic errors on the wine
+  status bar use the rose `diag_error` for contrast.
 - Every message starting with `E:` renders in bold red accent everywhere;
   other messages keep their normal style.
 
@@ -96,15 +108,16 @@ md=marksman server
 
 The client sends `initialize` + `didOpen` on open, pumps server notifications
 in the UI loop, and shows `diagnostics: E/W | LSP: name` in the status line.
-Without config: `LSP: off`. `didChange` on save and goto-definition are not
+Without config: `LSP: off`. Sending `didChange` and goto-definition are not
 wired yet (see `ISSUES.md`).
 
 ## Clipboard
 
-`yank` always writes the internal register first, then tries OSC 52 and
-falls back to system processes (`pbcopy`, `wl-copy`, `xclip`/`xsel`).
-`paste` uses the internal register and the process fallbacks (it does not read
-the OSC 52 response).
+Yank writes the internal register first, then tries OSC 52 and falls back to
+system processes (`pbcopy`, `wl-copy`, `xclip`/`xsel`). `p` / `P` paste from
+the internal register only; terminal paste in Insert uses bracketed paste.
+Reading the system clipboard is available in `Clipboard.paste` but is not
+wired to `p`/`P` yet, and OSC 52 responses are not read (see `ISSUES.md`).
 
 ## Layout
 

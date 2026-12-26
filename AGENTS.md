@@ -50,7 +50,7 @@ vince questo file. Se una cosa non è verificabile, il risultato è BLOCKED, non
 - Linguaggio: https://github.com/anomalyco/blood — **riferimento READ-ONLY**.
   Non si edita, non si vendorizza e non ci si pusha. Il repo del prodotto è QUESTO.
   Pacchetti rilevanti: `pkg/fuzzy` (matcher/ranker per picker), `pkg/walk` (walk con
-  .gitignore), `pkg/syntax` (lexer veloce, 13 linguaggi, NO Markdown), `pkg/tree_sitter`
+  .gitignore), `pkg/syntax` (lexer veloce, 10 linguaggi, NO Markdown), `pkg/tree_sitter`
   (alpha, grammatiche `.bstb` ABI 14/15), `pkg/jsonrpc` (trasporto-agnostico,
   il framing Content-Length stdio è compito nostro), `pkg/terminal`, `pkg/tui`.
 - TUI: https://github.com/orhun/batatui — port Blood di Ratatui, dipendenza pinnata
@@ -95,8 +95,13 @@ Must-have:
   ogni disegno da `App.unsaved_names`, non un messaggio transitorio):
   `E: unsaved: <nomi> (reopen with :e <name>, then save with :w)`.
 - Motion/operatori in `docs/KEYMAP.md`: hjkl e frecce, w/b/e, gg/G, 0/$,
-  i/a/A/I/o/O, x, dd/yy/cc e operatori con motion, p/P, u/Ctrl-R, v, Ctrl-V.
+  i/a/A/I/o/O, x, dd/yy/cc e operatori con motion, text object interni
+  `diw`/`ciw`/`yiw` e `di<char>`/`ci<char>`/`yi<char>` (coppia contenente
+  sulla riga corrente, coppie annidate e fallback a carattere uguale),
+  p/P, u/Ctrl-R, v, Ctrl-V.
   Regole stabilite:
+  - I caratteri wide (CJK/emoji) occupano le loro celle reali in cursori,
+    selezioni, ricerca, scroll e mouse.
   - `G` atterra a **inizio ultima riga** (colonna 0); gli operatori con `G`
     (`dG`/`yG`/`cG`) estendono comunque la destinazione a fine file.
   - In Visual/Visual-Block `G` come estremo di selezione arriva a **fine
@@ -300,7 +305,7 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 
 ## 6. Verifica (gate, in quest'ordine)
 
-- Inner loop: `blood test` (152 test al momento di questo aggiornamento; il
+- Inner loop: `blood test` (176 test al momento di questo aggiornamento; il
   numero cambia, conta che siano tutti verdi e che i nuovi contratti abbiano test).
 - Typecheck del package: `blood check bloody` (il `blood check` globale fallisce
   per un bug upstream in batatui — errore nel pacchetto in `.blood/pkgs/`, non in
@@ -338,7 +343,9 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 ## 9. Criteri di accettazione v0.1 (uno per must-have, tutti testati)
 
 Aprire/salvare/chiudere/cambiare file; 4 modi con transizioni tastiera testate;
-operatori su motion; `G` a inizio ultima riga con `dG` a fine file; undo/redo
+operatori su motion e text object interni (`diw`/`ciw`/`yiw`,
+`di<char>`/`ci<char>`/`yi<char>`); caratteri wide misurati in celle; `G` a
+inizio ultima riga con `dG` a fine file; undo/redo
 fedeli inclusa selezione Visual/Visual-Block; block-insert `I` edita tutte le
 righe con cursori unici e nessun cursore finto disegnato in Insert; yank/delete
 blockwise in Visual-Block con paste a blocco; split interni;
