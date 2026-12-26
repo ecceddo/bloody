@@ -9,6 +9,11 @@ pub struct PaneState {
     pub visual_origin: Cursor
 }
 
+pub struct UndoHistory {
+    pub undo_stack: Vec<Snapshot>
+    pub redo_stack: Vec<Snapshot>
+}
+
 pub struct App {
     pub editor: Editor
     pub dash: Dashboard
@@ -25,6 +30,7 @@ pub struct App {
     pub last_reg: str = ""
     pub buffers: Map<str, Buffer> = Map.new<str, Buffer>()
     pub buffer_names: Vec<str> = []
+    pub histories: Map<str, UndoHistory> = Map.new<str, UndoHistory>()
     pub lsp_name: str = ""
     pub diag_errors: u64 = 0
     pub diag_warnings: u64 = 0
@@ -37,6 +43,39 @@ pub struct App {
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
     App { editor: Editor.start(), dash: Dashboard.new(move load_mru()), quit: false }
+}
+
+// --- per-buffer undo history ---
+
+priv fn history_key(app: App) -> str {
+    if app.editor.buffer.path is .Some(_) { return app.editor.buffer.name() }
+    let st = app.panes.get_cloned(app.layout.focus)
+    match st {
+        .Some(s) => s.group
+        .None => app.editor.buffer.name()
+    }
+}
+
+priv fn save_active_history(mut app: App) {
+    if !app.editor.has_file { return }
+    Editor.settle_pending(mut app.editor)
+    let key = history_key(app)
+    let h = UndoHistory { undo_stack: app.editor.undo_stack.clone(), redo_stack: app.editor.redo_stack.clone() }
+    app.histories.insert(key, h)
+}
+
+priv fn load_history(mut app: App, key: str) {
+    match app.histories.get_cloned(key) {
+        .Some(h) => {
+            app.editor.undo_stack = h.undo_stack.clone()
+            app.editor.redo_stack = h.redo_stack.clone()
+        }
+        .None => {
+            app.editor.undo_stack = []
+            app.editor.redo_stack = []
+        }
+    }
+    app.editor.pending_insert = false
 }
 
 // --- multi-buffer ---
@@ -118,9 +157,11 @@ pub fn App.load_pane(mut app: App, id: u64) {
     let st = app.panes.get_cloned(id)
     match st {
         .Some(s) => {
+            let grp = s.group.clone()
             app.editor.anchor = s.anchor
             app.editor.visual_origin = s.visual_origin
             app.editor.buffer = move s.buffer
+            load_history(mut app, grp)
         }
         .None => {}
     }
@@ -130,6 +171,7 @@ pub fn App.load_pane(mut app: App, id: u64) {
 }
 
 pub fn App.focus_move(mut app: App, dir: Focus) {
+    save_active_history(mut app)
     let old = app.layout.focus
     App.sync_active_pane(mut app)
     let _ = app.layout.focus_dir(app.body_area, dir)
@@ -141,6 +183,7 @@ pub fn App.focus_move(mut app: App, dir: Focus) {
 
 pub fn App.focus_to(mut app: App, id: u64) {
     if id == app.layout.focus { return }
+    save_active_history(mut app)
     App.sync_active_pane(mut app)
     if app.layout.focus_id(id) {
         App.load_pane(mut app, app.layout.focus)
@@ -311,18 +354,22 @@ pub fn App.handle_mouse(mut app: App, button: u64, x: u64, y: u64, released: boo
 }
 
 pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
+    save_active_history(mut app)
     App.flush_current(mut app)
     App.sync_active_pane(mut app)
     let cached = app.buffers.get_cloned(path)
     let buf = match cached {
         .Some(b) => b
         .None => {
+            app.histories.remove(path.clone())
             let text = try { std.sys.Fs.read_text(path)? } catch { _ => "" }
             Buffer.from_text(.Some(path.clone()), text)
         }
     }
     app.editor.buffer = move buf
     App.retag_active_pane(mut app)
+    let key = app.editor.buffer.name()
+    load_history(mut app, key)
     app.editor.has_file = true
     app.editor.overlay = .None
     app.editor.mode = .Normal
@@ -332,6 +379,7 @@ pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
 }
 
 pub fn App.new_file(mut app: App) {
+    save_active_history(mut app)
     App.flush_current(mut app)
     App.sync_active_pane(mut app)
     app.editor.buffer = Buffer.empty()
@@ -339,6 +387,9 @@ pub fn App.new_file(mut app: App) {
     app.editor.has_file = true
     app.editor.overlay = .NamePrompt
     app.editor.mode = .Normal
+    app.editor.undo_stack = []
+    app.editor.redo_stack = []
+    app.editor.pending_insert = false
     app.name_input = ""
     app.editor.message = ""
 }
@@ -350,13 +401,20 @@ pub fn App.confirm_new_file(mut app: App) {
         app.editor.overlay = .Dashboard
         app.editor.has_file = false
         app.editor.buffer = Buffer.empty()
+        app.editor.undo_stack = []
+        app.editor.redo_stack = []
+        app.editor.pending_insert = false
         App.sync_active_pane(mut app)
         return
     }
-    app.editor.buffer.path = .Some(name)
+    app.editor.buffer.path = .Some(name.clone())
     App.retag_active_pane(mut app)
     app.editor.overlay = .None
-    app.editor.mode = .Insert
+    app.histories.remove(name.clone())
+    app.editor.undo_stack = []
+    app.editor.redo_stack = []
+    app.editor.pending_insert = false
+    Editor.begin_insert(mut app.editor)
     app.editor.message = ""
 }
 
@@ -373,6 +431,10 @@ pub fn App.close_buffer(mut app: App, force: bool) needs { std.sys.Env, std.sys.
     let name = app.editor.buffer.name()
     app.editor.has_file = false
     app.editor.buffer = Buffer.empty()
+    app.editor.undo_stack = []
+    app.editor.redo_stack = []
+    app.editor.pending_insert = false
+    if name != "[new]" && !name.is_empty() { app.histories.remove(name.clone()) }
     app.buffers.remove(name)
     let out: Vec<str> = []
     for n in app.buffer_names {
@@ -431,6 +493,7 @@ pub fn App.go_home(mut app: App) {
         app.editor.message = "E: unsaved new buffer (use :w name)"
         return
     }
+    save_active_history(mut app)
     App.flush_current(mut app)
     App.sync_active_pane(mut app)
     app.editor.buffer = Buffer.empty()
@@ -442,6 +505,7 @@ pub fn App.go_home(mut app: App) {
     app.editor.anchor = Cursor { row: 0, col: 0 }
     app.editor.undo_stack.clear()
     app.editor.redo_stack.clear()
+    app.editor.pending_insert = false
 }
 
 pub fn App.cycle_buffer(mut app: App, delta: i64) needs { std.sys.Env, std.sys.Fs } {
@@ -608,6 +672,7 @@ pub fn App.apply_paste(mut app: App, text: str) {
         app.editor.message = "paste: enter Insert (i) to paste"
         return
     }
+    Editor.mark_insert_edit(mut app.editor)
     let segments = text.split("\n")
     for i in 0..segments.len() {
         if i > 0 { Buffer.insert_newline(mut app.editor.buffer) }
@@ -667,6 +732,9 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
             app.editor.overlay = .Dashboard
             app.editor.has_file = false
             app.editor.buffer = Buffer.empty()
+            app.editor.undo_stack = []
+            app.editor.redo_stack = []
+            app.editor.pending_insert = false
             return
         }
         if key == "\r" || key == "\n" { App.confirm_new_file(mut app); return }
@@ -796,9 +864,13 @@ pub fn App.pane_quit(mut app: App, force: bool) {
         app.editor.message = "E: unsaved new buffer (use :w name)"
         return
     }
+    save_active_history(mut app)
     if force {
         let nm = app.editor.buffer.name()
-        if nm != "[new]" && !nm.is_empty() { app.buffers.remove(nm) }
+        if nm != "[new]" && !nm.is_empty() {
+            app.histories.remove(nm.clone())
+            app.buffers.remove(nm)
+        }
     } else {
         App.flush_current(mut app)
         // windows on the same buffer see the flushed text (Neovim-like):
@@ -1314,6 +1386,89 @@ pub fn main() needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError } {
     let app = App.new()
     if file is .Some(path) { App.open(mut app, path) }
     run_terminal(mut app)?
+}
+
+test "new file undo works after naming and typing" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    App.new_file(mut app)
+    app.name_input = "fresh.txt"
+    App.confirm_new_file(mut app)
+    assert app.editor.mode == .Insert
+    Editor.handle(mut app.editor, "a")
+    Editor.handle(mut app.editor, "b")
+    Editor.handle(mut app.editor, "\x1b")
+    assert Buffer.text(app.editor.buffer) == "ab"
+    Editor.handle(mut app.editor, "u")
+    assert Buffer.text(app.editor.buffer) == ""
+    assert app.editor.mode == .Normal
+    Editor.handle(mut app.editor, "\x12")
+    assert Buffer.text(app.editor.buffer) == "ab"
+}
+
+test "undo history follows each buffer across panes" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "abc")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+    Editor.handle(mut app.editor, "x")
+    assert Buffer.text(app.editor.buffer) == "bc"
+    App.propagate_live(mut app)
+
+    // make the focused pane a new file (fresh history) and edit it
+    App.new_file(mut app)
+    app.name_input = "y.txt"
+    App.confirm_new_file(mut app)
+    Editor.handle(mut app.editor, "z")
+    Editor.handle(mut app.editor, "\x1b")
+    assert Buffer.text(app.editor.buffer) == "z"
+    Editor.handle(mut app.editor, "u")
+    assert Buffer.text(app.editor.buffer) == ""
+
+    // x pane sees the live text and still undoes its own edit
+    App.focus_to(mut app, 0)
+    assert app.editor.buffer.name() == "x.txt"
+    assert Buffer.text(app.editor.buffer) == "bc"
+    Editor.handle(mut app.editor, "u")
+    assert Buffer.text(app.editor.buffer) == "abc"
+    App.focus_to(mut app, 1)
+    assert app.editor.buffer.name() == "y.txt"
+    assert Buffer.text(app.editor.buffer) == ""
+    Editor.handle(mut app.editor, "u")
+    assert Buffer.text(app.editor.buffer) == ""
+    Editor.handle(mut app.editor, "\x12")
+    assert Buffer.text(app.editor.buffer) == "z"
+}
+
+test "undo history survives go home and reopening a cached buffer" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "abc")
+    Editor.handle(mut app.editor, "x")
+    assert Buffer.text(app.editor.buffer) == "bc"
+    App.go_home(mut app)
+    assert !app.editor.has_file
+
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = app.buffers.get_cloned("x.txt") ?? Buffer.empty()
+    load_history(mut app, "x.txt")
+    Editor.handle(mut app.editor, "u")
+    assert Buffer.text(app.editor.buffer) == "abc"
 }
 
 test "draw_app integrates buffer view and statusline" {

@@ -19,7 +19,7 @@ Out of scope = not implemented, not documented.
 | `dd` `yy` `cc` | delete / yank / change line |
 | `d` `y` `c` + motion | operator on motion (`dG`/`yG`/`cG` extend to end of file) |
 | `p` `P` | paste after / before |
-| `u` `Ctrl-R` | undo / redo (full snapshot: text, cursors, register, dirty, mode, anchor) |
+| `u` `Ctrl-R` | undo / redo (full snapshot: text, cursors, register, dirty, mode, anchor; history per buffer, survives pane switches and `:home` while cached; one Insert session = one step) |
 | `/` | search prompt (overlay); all matches stay highlighted in every pane (hlsearch, smartcase) |
 | `n` `N` | next / previous search match (wraps) |
 | `v` | Visual |

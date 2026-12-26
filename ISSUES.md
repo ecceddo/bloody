@@ -5,10 +5,6 @@ Solo problemi e gap reali. Il comportamento che funziona sta in
 
 ## Bug
 
-- **Undo/redo globale**: lo stack è dell'Editor, non per-buffer/pannello
-  (azzerato da `:home`). Dopo un cambio buffer o pannello, `u` può
-  ripristinare uno snapshot di un altro buffer nel pannello corrente.
-  Da spostare in `PaneState`.
 - **Caratteri wide**: le colonne sono a grafemi (1 cella/grapheme per
   cursori, selezioni e ricerca). I caratteri wide (CJK, 2 celle reali
   in terminale) si disallineano.

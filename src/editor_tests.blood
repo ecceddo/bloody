@@ -142,6 +142,40 @@ test "core editor undo redo" {
     assert Buffer.text(e.buffer) == "bc"
 }
 
+test "undo steps back through insert sessions like nvim" {
+    let e = Editor.from_text(.Some("n.txt"), "")
+    Editor.handle(mut e, "i")
+    feed(mut e, "abc")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "abc"
+    Editor.handle(mut e, "A")
+    feed(mut e, "de")
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.text(e.buffer) == "abcde"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "abc"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == ""
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "abc"
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "abcde"
+}
+
+test "empty insert session leaves no undo step and keeps redo" {
+    let e = Editor.from_text(.Some("n.txt"), "abc")
+    Editor.handle(mut e, "x")
+    assert Buffer.text(e.buffer) == "bc"
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "abc"
+    Editor.handle(mut e, "i")
+    Editor.handle(mut e, "\x1b")
+    Editor.handle(mut e, "u")
+    assert Buffer.text(e.buffer) == "abc"
+    Editor.handle(mut e, "\x12")
+    assert Buffer.text(e.buffer) == "bc"
+}
+
 test "visual-block multi line insert and esc clears cursors" {
     let e = Editor.from_text(.None, "aa\nbb\ncc")
     e.mode = .VisualBlock
