@@ -7,6 +7,12 @@ pub struct Cursor {
 }
 
 @derive(Copy, Eq)
+pub struct CursorRange {
+    pub from: Cursor
+    pub to: Cursor
+}
+
+@derive(Copy, Eq)
 pub enum Motion {
     Left
     Right
@@ -407,19 +413,17 @@ priv fn find_same_delim_pair(line: str, cur: u64, q: u8) -> (bool, u64, u64) {
     (false, 0, 0)
 }
 
-pub fn Buffer.inner_text_object(b: Buffer, obj: str) -> (bool, Cursor, Cursor) {
-    let none = Cursor { row: 0, col: 0 }
-    if obj.len() != 1 { return (false, none, none) }
-    let cur = Buffer.primary_cursor(b)
+priv fn inner_text_object_at(b: Buffer, cur: Cursor, obj: str) -> Option<CursorRange> {
+    if obj.len() != 1 { return .None }
     let row = cur.row
-    if row >= b.lines.len() { return (false, none, none) }
+    if row >= b.lines.len() { return .None }
     let line = b.lines[row].clone()
-    if line.is_empty() { return (false, none, none) }
+    if line.is_empty() { return .None }
     let ch = obj.byte(0)
     if ch == 119 {
         let (found, s, e) = inner_word_range(line, cur.col)
-        if !found { return (false, none, none) }
-        return (true, Cursor { row: row, col: s }, Cursor { row: row, col: e })
+        if !found { return .None }
+        return .Some(CursorRange { from: Cursor { row: row, col: s }, to: Cursor { row: row, col: e } })
     }
     let (open_b, close_b) = delimiter_pair(ch)
     let pos = core_min_u64(cur.col, line.len())
@@ -428,10 +432,30 @@ pub fn Buffer.inner_text_object(b: Buffer, obj: str) -> (bool, Cursor, Cursor) {
     } else {
         find_bracket_pair(line, pos, open_b, close_b)
     }
-    if !found { return (false, none, none) }
+    if !found { return .None }
     let inner_start = o + 1
     let inner_end = if cl > inner_start { cl } else { inner_start }
-    (true, Cursor { row: row, col: inner_start }, Cursor { row: row, col: inner_end })
+    .Some(CursorRange { from: Cursor { row: row, col: inner_start }, to: Cursor { row: row, col: inner_end } })
+}
+
+pub fn Buffer.inner_text_object(b: Buffer, obj: str) -> (bool, Cursor, Cursor) {
+    let none = Cursor { row: 0, col: 0 }
+    match inner_text_object_at(b, Buffer.primary_cursor(b), obj) {
+        .Some(r) => (true, r.from, r.to)
+        .None => (false, none, none)
+    }
+}
+
+pub fn Buffer.inner_text_objects(b: Buffer, obj: str) -> Vec<CursorRange> {
+    let out: Vec<CursorRange> = []
+    for raw in b.cursors {
+        let c = Buffer.clamp_cursor(b, raw)
+        match inner_text_object_at(b, c, obj.clone()) {
+            .Some(r) => out.push(r)
+            .None => {}
+        }
+    }
+    out
 }
 
 // --- multi-cursor ---
@@ -463,7 +487,8 @@ pub fn Buffer.add_cursor_below(mut b: Buffer) -> bool {
     let nr = mut_row + 1
     if nr >= b.lines.len() { return false }
     let nlen = b.lines[nr].len()
-    let c = Cursor { row: nr, col: core_min_u64(col, nlen) }
+    let target = b.lines[nr].clone()
+    let c = Cursor { row: nr, col: target.floor_char_boundary(core_min_u64(col, nlen)) }
     if b.cursors.contains(c) { return false }
     b.cursors.push(c)
     true
@@ -479,10 +504,206 @@ pub fn Buffer.add_cursor_above(mut b: Buffer) -> bool {
     if mut_row == 0 { return false }
     let nr = mut_row - 1
     let nlen = b.lines[nr].len()
-    let c = Cursor { row: nr, col: core_min_u64(col, nlen) }
+    let target = b.lines[nr].clone()
+    let c = Cursor { row: nr, col: target.floor_char_boundary(core_min_u64(col, nlen)) }
     if b.cursors.contains(c) { return false }
     b.cursors.push(c)
     true
+}
+
+pub fn Buffer.set_cursors(mut b: Buffer, cs: Vec<Cursor>) {
+    let out: Vec<Cursor> = []
+    for raw in cs {
+        let c = Buffer.clamp_cursor(b, raw)
+        if !out.contains(c) { out.push(c) }
+    }
+    if !out.is_empty() { b.cursors = move out }
+}
+
+priv fn sort_u64(xs: Vec<u64>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for x in xs {
+        let placed = false
+        let next: Vec<u64> = []
+        for y in out {
+            if !placed && x < y {
+                next.push(x)
+                placed = true
+            }
+            next.push(y)
+        }
+        if !placed { next.push(x) }
+        out = move next
+    }
+    out
+}
+
+priv fn cursor_rows(b: Buffer) -> Vec<u64> {
+    let raw_rows: Vec<u64> = []
+    for raw in b.cursors {
+        let c = Buffer.clamp_cursor(b, raw)
+        if !raw_rows.contains(c.row) { raw_rows.push(c.row) }
+    }
+    let sorted = sort_u64(raw_rows)
+    let out: Vec<u64> = []
+    for r in sorted {
+        if !out.contains(r) { out.push(r) }
+    }
+    out
+}
+
+priv fn sort_cursors(cs: Vec<Cursor>) -> Vec<Cursor> {
+    let out: Vec<Cursor> = []
+    for c in cs {
+        let placed = false
+        let next: Vec<Cursor> = []
+        for x in out {
+            if !placed && cursor_lt(c, x) {
+                next.push(c)
+                placed = true
+            }
+            next.push(x)
+        }
+        if !placed { next.push(c) }
+        out = move next
+    }
+    let dedup: Vec<Cursor> = []
+    for c in out {
+        if !dedup.contains(c) { dedup.push(c) }
+    }
+    dedup
+}
+
+priv fn sort_ranges(rs: Vec<CursorRange>) -> Vec<CursorRange> {
+    let out: Vec<CursorRange> = []
+    for r in rs {
+        let placed = false
+        let next: Vec<CursorRange> = []
+        for x in out {
+            if !placed && cursor_lt(r.from, x.from) {
+                next.push(r)
+                placed = true
+            }
+            next.push(x)
+        }
+        if !placed { next.push(r) }
+        out = move next
+    }
+    out
+}
+
+priv fn normalize_range(b: Buffer, from: Cursor, to: Cursor) -> CursorRange {
+    let cf = Buffer.clamp_cursor(b, from)
+    let ct = Buffer.clamp_cursor(b, to)
+    if cursor_lt(ct, cf) { CursorRange { from: ct, to: cf } }
+    else { CursorRange { from: cf, to: ct } }
+}
+
+priv fn prepare_ranges(b: Buffer, rs: Vec<CursorRange>) -> Vec<CursorRange> {
+    let norm: Vec<CursorRange> = []
+    for r in rs {
+        let n = normalize_range(b, r.from, r.to)
+        if n.from.row == n.to.row && n.to.col <= n.from.col { continue }
+        norm.push(n)
+    }
+    let sorted = sort_ranges(norm)
+    let merged: Vec<CursorRange> = []
+    for r in sorted {
+        if merged.is_empty() {
+            merged.push(r)
+            continue
+        }
+        let li = merged.len() - 1
+        let last = merged[li]
+        if cursor_lt(r.from, last.to) {
+            let to = if cursor_lt(last.to, r.to) { r.to } else { last.to }
+            merged[li] = CursorRange { from: last.from, to: to }
+        } else {
+            merged.push(r)
+        }
+    }
+    merged
+}
+
+priv fn range_text(b: Buffer, r: CursorRange) -> str {
+    if r.from.row == r.to.row {
+        let line = b.lines[r.from.row].clone()
+        if r.to.col > r.from.col { line[r.from.col..r.to.col].clone() } else { "" }
+    } else {
+        range_register(b, r.from.row, r.from.col, r.to.row, r.to.col)
+    }
+}
+
+priv fn ranges_register(b: Buffer, rs: Vec<CursorRange>) -> str {
+    let reg = ""
+    for i in 0..rs.len() {
+        if i > 0 { reg = "${reg}\n" }
+        reg = "${reg}${range_text(b, rs[i])}"
+    }
+    reg
+}
+
+priv fn map_after_delete(c: Cursor, r: CursorRange) -> Cursor {
+    let a = r.from
+    let z = r.to
+    if cursor_lt(c, a) { return c }
+    if a.row == z.row {
+        if c.row != a.row { return c }
+        if c.col >= z.col {
+            let delta = if z.col > a.col { z.col - a.col } else { 0 }
+            return Cursor { row: c.row, col: c.col - delta }
+        }
+        return a
+    }
+    if c.row <= a.row { return a }
+    if c.row < z.row { return a }
+    if c.row == z.row {
+        if c.col >= z.col {
+            return Cursor { row: a.row, col: a.col + (c.col - z.col) }
+        }
+        return a
+    }
+    Cursor { row: c.row - (z.row - a.row), col: c.col }
+}
+
+priv fn delete_prepared(mut b: Buffer, ranges: Vec<CursorRange>) {
+    let reg = ranges_register(b, ranges)
+    let kept: Vec<Cursor> = []
+    let n = ranges.len()
+    for step in 0..n {
+        let idx = n - 1 - step
+        let r = ranges[idx]
+        for j in 0..kept.len() {
+            kept[j] = map_after_delete(kept[j], r)
+        }
+        Buffer.delete_range(mut b, r.from, r.to)
+        kept.push(r.from)
+    }
+    b.register = reg
+    b.register_linewise = false
+    b.register_block = false
+    b.cursors = sort_cursors(kept)
+    b.dirty = true
+}
+
+priv fn yank_prepared(mut b: Buffer, ranges: Vec<CursorRange>) {
+    let reg = ranges_register(b, ranges)
+    b.register = reg
+    b.register_linewise = false
+    b.register_block = false
+    let cs: Vec<Cursor> = []
+    for r in ranges { cs.push(r.from) }
+    b.cursors = sort_cursors(cs)
+}
+
+pub fn Buffer.apply_ranges(mut b: Buffer, op: Operator, rs: Vec<CursorRange>) {
+    let ranges = prepare_ranges(b, rs)
+    if ranges.is_empty() { return }
+    if op == .Yank {
+        yank_prepared(mut b, ranges)
+    } else {
+        delete_prepared(mut b, ranges)
+    }
 }
 
 // --- editing primitives ---
@@ -511,10 +732,12 @@ pub fn Buffer.insert_text(mut b: Buffer, s: str) {
 }
 
 pub fn Buffer.insert_newline(mut b: Buffer) {
-    let n = b.cursors.len()
-    for i in 0..n {
-        let raw = b.cursors[i]
-        let c = Buffer.clamp_cursor(b, raw)
+    let cs = sort_cursors(b.cursors.clone())
+    let n = cs.len()
+    let kept: Vec<Cursor> = []
+    for step in 0..n {
+        let ci = n - 1 - step
+        let c = Buffer.clamp_cursor(b, cs[ci])
         let row = c.row
         let line = b.lines[row].clone()
         let col = core_min_u64(c.col, line.len())
@@ -530,22 +753,27 @@ pub fn Buffer.insert_newline(mut b: Buffer) {
             }
         }
         b.lines = move out
-        b.cursors[i] = Cursor { row: row + 1, col: 0 }
-        for j in 0..n {
-            if j != i && b.cursors[j].row > row {
-                b.cursors[j].row = b.cursors[j].row + 1
+        for j in 0..kept.len() {
+            let q = kept[j]
+            if q.row > row {
+                kept[j] = Cursor { row: q.row + 1, col: q.col }
+            } else if q.row == row && q.col >= col {
+                kept[j] = Cursor { row: row + 1, col: q.col - col }
             }
         }
+        kept.push(Cursor { row: row + 1, col: 0 })
         b.dirty = true
     }
-    dedupe_cursors(mut b)
+    b.cursors = sort_cursors(kept)
 }
 
 pub fn Buffer.backspace(mut b: Buffer) {
-    let n = b.cursors.len()
-    for i in 0..n {
-        let raw = b.cursors[i]
-        let c = Buffer.clamp_cursor(b, raw)
+    let cs = sort_cursors(b.cursors.clone())
+    let n = cs.len()
+    let kept: Vec<Cursor> = []
+    for step in 0..n {
+        let ci = n - 1 - step
+        let c = Buffer.clamp_cursor(b, cs[ci])
         let row = c.row
         let col = c.col
         if col > 0 {
@@ -554,7 +782,14 @@ pub fn Buffer.backspace(mut b: Buffer) {
             let before = line[0..pv].clone()
             let after = line[col..line.len()].clone()
             b.lines[row] = "${before}${after}"
-            b.cursors[i] = Cursor { row: row, col: pv }
+            let delta = col - pv
+            for j in 0..kept.len() {
+                let q = kept[j]
+                if q.row == row && q.col >= col {
+                    kept[j] = Cursor { row: q.row, col: q.col - delta }
+                }
+            }
+            kept.push(Cursor { row: row, col: pv })
             b.dirty = true
         } else if row > 0 {
             let prev = b.lines[row - 1].clone()
@@ -572,36 +807,55 @@ pub fn Buffer.backspace(mut b: Buffer) {
                 }
             }
             b.lines = move out
-            b.cursors[i] = Cursor { row: row - 1, col: at }
-            for j in 0..n {
-                if j != i && b.cursors[j].row > row {
-                    b.cursors[j].row = b.cursors[j].row - 1
+            for j in 0..kept.len() {
+                let q = kept[j]
+                if q.row == row {
+                    kept[j] = Cursor { row: row - 1, col: q.col + at }
+                } else if q.row > row {
+                    kept[j] = Cursor { row: q.row - 1, col: q.col }
                 }
             }
+            kept.push(Cursor { row: row - 1, col: at })
             b.dirty = true
+        } else {
+            kept.push(Cursor { row: 0, col: 0 })
         }
     }
+    b.cursors = sort_cursors(kept)
     for i in 0..b.cursors.len() {
         let raw = b.cursors[i]
         b.cursors[i] = Buffer.clamp_cursor(b, raw)
     }
-    dedupe_cursors(mut b)
 }
 
 pub fn Buffer.delete_char(mut b: Buffer) {
-    for i in 0..b.cursors.len() {
-        let raw = b.cursors[i]
-        let c = Buffer.clamp_cursor(b, raw)
-        b.cursors[i] = c
-        let line = b.lines[c.row].clone()
+    let cs = sort_cursors(b.cursors.clone())
+    let n = cs.len()
+    let kept: Vec<Cursor> = []
+    for step in 0..n {
+        let ci = n - 1 - step
+        let c = Buffer.clamp_cursor(b, cs[ci])
+        let row = c.row
+        let line = b.lines[row].clone()
         if c.col < line.len() {
-            let nx = next_char(line, c.col)
+            let nx = next_char(line.clone(), c.col)
             let before = line[0..c.col].clone()
             let after = line[nx..line.len()].clone()
-            b.lines[c.row] = "${before}${after}"
+            b.lines[row] = "${before}${after}"
+            let delta = nx - c.col
+            for j in 0..kept.len() {
+                let q = kept[j]
+                if q.row == row && q.col >= nx {
+                    kept[j] = Cursor { row: q.row, col: q.col - delta }
+                }
+            }
+            kept.push(Cursor { row: row, col: c.col })
             b.dirty = true
+        } else {
+            kept.push(Cursor { row: row, col: c.col })
         }
     }
+    b.cursors = sort_cursors(kept)
     for i in 0..b.cursors.len() {
         let raw = b.cursors[i]
         b.cursors[i] = Buffer.clamp_cursor(b, raw)
@@ -611,40 +865,56 @@ pub fn Buffer.delete_char(mut b: Buffer) {
 // --- linewise ops ---
 
 pub fn Buffer.yank_line(mut b: Buffer) {
-    let c = Buffer.primary_cursor(b)
-    let line = b.lines[c.row].clone()
-    b.register = "${line}\n"
+    let rows = cursor_rows(b)
+    let reg = ""
+    for r in rows {
+        reg = "${reg}${b.lines[r]}\n"
+    }
+    b.register = reg
     b.register_linewise = true
     b.register_block = false
 }
 
 pub fn Buffer.delete_line(mut b: Buffer) {
-    let c = Buffer.primary_cursor(b)
-    let row = c.row
-    let line = b.lines[row].clone()
-    b.register = "${line}\n"
-    b.register_linewise = true
-    b.register_block = false
+    let rows = cursor_rows(b)
+    if rows.is_empty() { return }
+    let reg = ""
+    for r in rows {
+        reg = "${reg}${b.lines[r]}\n"
+    }
     let out: Vec<str> = []
     for k in 0..b.lines.len() {
-        if k != row { out.push(b.lines[k].clone()) }
+        if !rows.contains(k) { out.push(b.lines[k].clone()) }
     }
     if out.is_empty() { out.push("") }
     b.lines = move out
-    let nr = if row >= b.lines.len() { b.lines.len() - 1 } else { row }
-    b.cursors = [Cursor { row: nr, col: 0 }]
+    let cs: Vec<Cursor> = []
+    for i in 0..rows.len() {
+        let cand = rows[i] - i
+        let nr = if cand >= b.lines.len() { b.lines.len() - 1 } else { cand }
+        cs.push(Cursor { row: nr, col: 0 })
+    }
+    b.register = reg
+    b.register_linewise = true
+    b.register_block = false
+    b.cursors = sort_cursors(cs)
     b.dirty = true
 }
 
 pub fn Buffer.clear_line(mut b: Buffer) {
-    let c = Buffer.primary_cursor(b)
-    let row = c.row
-    let line = b.lines[row].clone()
-    b.register = "${line}\n"
+    let rows = cursor_rows(b)
+    if rows.is_empty() { return }
+    let reg = ""
+    for r in rows {
+        reg = "${reg}${b.lines[r]}\n"
+        b.lines[r] = ""
+    }
+    let cs: Vec<Cursor> = []
+    for r in rows { cs.push(Cursor { row: r, col: 0 }) }
+    b.register = reg
     b.register_linewise = true
     b.register_block = false
-    b.lines[row] = ""
-    b.cursors = [Cursor { row: row, col: 0 }]
+    b.cursors = sort_cursors(cs)
     b.dirty = true
 }
 
@@ -788,38 +1058,54 @@ pub fn Buffer.delete_block(mut b: Buffer, from: Cursor, to: Cursor) {
 }
 
 pub fn Buffer.apply_operator(mut b: Buffer, op: Operator, m: Motion) {
-    let c = Buffer.primary_cursor(b)
-    let dest_raw = Buffer.motion_target(b, c, m)
-    let dest = if m == .WordEnd {
-        let line = b.lines[dest_raw.row].clone()
-        if dest_raw.col < line.len() { Cursor { row: dest_raw.row, col: dest_raw.col + 1 } } else { dest_raw }
-    } else if m == .FileEnd {
-        // G motion lands at the start of the last line, but an operator
-        // with G extends to the very end of the file.
-        let line = b.lines[dest_raw.row].clone()
-        Cursor { row: dest_raw.row, col: line.len() }
-    } else { dest_raw }
-    match op {
-        .Delete => Buffer.delete_range(mut b, c, dest)
-        .Yank => Buffer.yank_range(mut b, c, dest)
-        .Change => Buffer.delete_range(mut b, c, dest)
+    let cs = b.cursors.clone()
+    let ranges: Vec<CursorRange> = []
+    for raw in cs {
+        let c = Buffer.clamp_cursor(b, raw)
+        let dest_raw = Buffer.motion_target(b, c, m)
+        let dest = if m == .WordEnd {
+            let line = b.lines[dest_raw.row].clone()
+            if dest_raw.col < line.len() { Cursor { row: dest_raw.row, col: dest_raw.col + 1 } } else { dest_raw }
+        } else if m == .FileEnd {
+            // G motion lands at the start of the last line, but an operator
+            // with G extends to the very end of the file.
+            let line = b.lines[dest_raw.row].clone()
+            Cursor { row: dest_raw.row, col: line.len() }
+        } else { dest_raw }
+        ranges.push(CursorRange { from: c, to: dest })
     }
+    Buffer.apply_ranges(mut b, op, ranges)
 }
 
 // --- paste ---
 
-pub fn Buffer.paste(mut b: Buffer, before: bool) {
-    if b.register.is_empty() { return }
-    let c = Buffer.primary_cursor(b)
+priv fn after_cursor_col(line: str, col: u64) -> u64 {
+    if col < line.len() { std.text.next_grapheme(line.clone(), col) } else { line.len() }
+}
+
+priv fn linewise_lines(reg: str) -> Vec<str> {
+    let raw = reg.clone()
+    let parts = raw.split("\n")
+    let ins: Vec<str> = []
+    for i in 0..parts.len() {
+        if i + 1 == parts.len() && parts[i].is_empty() { }
+        else { ins.push(parts[i].clone()) }
+    }
+    if ins.is_empty() { ins.push("") }
+    ins
+}
+
+priv fn paste_one(mut b: Buffer, c: Cursor, before: bool, reg: str, linewise: bool, block: bool) -> Cursor {
     let row = c.row
-    if b.register_block {
-        let segs = b.register.clone().split("\n")
+    let col = c.col
+    if block {
+        let segs = reg.clone().split("\n")
         let first_end = 0u64
         for i in 0..segs.len() {
             let r = row + i
             if r >= b.lines.len() { b.lines.push("") }
             let line = b.lines[r].clone()
-            let desired = if before { c.col } else { c.col + 1 }
+            let desired = if before { col } else { col + 1 }
             let atc = line.floor_char_boundary(core_min_u64(desired, line.len()))
             let pad = ""
             let missing = if desired > atc { desired - atc } else { 0 }
@@ -830,16 +1116,10 @@ pub fn Buffer.paste(mut b: Buffer, before: bool) {
             b.lines[r] = "${before_s}${seg}${after_s}"
             if i == 0 { first_end = atc + pad.len() + seg.len() }
         }
-        b.cursors = [Cursor { row: row, col: first_end }]
-    } else if b.register_linewise {
-        let raw = b.register.clone()
-        let parts = raw.split("\n")
-        let ins: Vec<str> = []
-        for i in 0..parts.len() {
-            if i + 1 == parts.len() && parts[i].is_empty() { }
-            else { ins.push(parts[i].clone()) }
-        }
-        if ins.is_empty() { ins.push("") }
+        return Cursor { row: row, col: first_end }
+    }
+    if linewise {
+        let ins = linewise_lines(reg)
         let at = if before { row } else { row + 1 }
         let out: Vec<str> = []
         for k in 0..b.lines.len() + 1 {
@@ -849,42 +1129,133 @@ pub fn Buffer.paste(mut b: Buffer, before: bool) {
             if k < b.lines.len() { out.push(b.lines[k].clone()) }
         }
         b.lines = move out
-        b.cursors = [Cursor { row: at, col: 0 }]
-    } else {
-        let line = b.lines[row].clone()
-        let reg = b.register.clone()
-        let at = if before { c.col } else if c.col < line.len() { c.col + 1 } else { line.len() }
-        let before_s = line[0..at].clone()
-        let after_s = line[at..line.len()].clone()
-        b.lines[row] = "${before_s}${reg}${after_s}"
-        b.cursors = [Cursor { row: row, col: at + reg.len() }]
+        return Cursor { row: at, col: 0 }
     }
+    let line = b.lines[row].clone()
+    let at_raw = if before { col } else { after_cursor_col(line.clone(), col) }
+    let at = line.floor_char_boundary(core_min_u64(at_raw, line.len()))
+    let before_s = line[0..at].clone()
+    let after_s = line[at..line.len()].clone()
+    let parts = reg.clone().split("\n")
+    if parts.len() == 1 {
+        b.lines[row] = "${before_s}${reg}${after_s}"
+        return Cursor { row: row, col: at + reg.len() }
+    }
+    let out: Vec<str> = []
+    for k in 0..b.lines.len() {
+        if k != row {
+            out.push(b.lines[k].clone())
+        } else {
+            out.push("${before_s}${parts[0]}")
+            for i in 1..parts.len() {
+                if i + 1 == parts.len() {
+                    out.push("${parts[i]}${after_s}")
+                } else {
+                    out.push(parts[i].clone())
+                }
+            }
+        }
+    }
+    b.lines = move out
+    let last = parts.len() - 1
+    Cursor { row: row + last, col: parts[last].len() }
+}
+
+priv fn map_cursor_after_paste(q: Cursor, c: Cursor, before: bool, reg: str, linewise: bool, block: bool, lines: Vec<str>) -> Cursor {
+    let row = c.row
+    let col = c.col
+    if block {
+        let segs = reg.clone().split("\n")
+        if q.row >= row && q.row < row + segs.len() && q.row < lines.len() {
+            let i = q.row - row
+            let line = lines[q.row].clone()
+            let desired = if before { col } else { col + 1 }
+            let atc = line.floor_char_boundary(core_min_u64(desired, line.len()))
+            let missing = if desired > atc { desired - atc } else { 0 }
+            let added = missing + segs[i].len()
+            if q.col >= atc { return Cursor { row: q.row, col: q.col + added } }
+        }
+        return q
+    }
+    if linewise {
+        let ins = linewise_lines(reg)
+        let at = if before { row } else { row + 1 }
+        if q.row >= at { return Cursor { row: q.row + ins.len(), col: q.col } }
+        return q
+    }
+    let line = lines[row].clone()
+    let at_raw = if before { col } else { after_cursor_col(line.clone(), col) }
+    let at = line.floor_char_boundary(core_min_u64(at_raw, line.len()))
+    let parts = reg.clone().split("\n")
+    let n = parts.len()
+    if n == 1 {
+        if q.row == row && q.col >= at { return Cursor { row: q.row, col: q.col + reg.len() } }
+        return q
+    }
+    if q.row > row { return Cursor { row: q.row + n - 1, col: q.col } }
+    if q.row == row && q.col >= at {
+        let last_len = parts[n - 1].len()
+        return Cursor { row: row + n - 1, col: last_len + (q.col - at) }
+    }
+    q
+}
+
+pub fn Buffer.paste(mut b: Buffer, before: bool) {
+    if b.register.is_empty() { return }
+    let reg = b.register.clone()
+    let linewise = b.register_linewise
+    let block = b.register_block
+    let cs = sort_cursors(b.cursors.clone())
+    let n = cs.len()
+    let kept: Vec<Cursor> = []
+    for step in 0..n {
+        let ci = n - 1 - step
+        let c = Buffer.clamp_cursor(b, cs[ci])
+        let mapped: Vec<Cursor> = []
+        for q in kept {
+            mapped.push(map_cursor_after_paste(q, c, before, reg.clone(), linewise, block, b.lines.clone()))
+        }
+        kept = move mapped
+        let nc = paste_one(mut b, c, before, reg.clone(), linewise, block)
+        kept.push(nc)
+    }
+    b.cursors = sort_cursors(kept)
     b.dirty = true
 }
 
 pub fn Buffer.insert_blank_below(mut b: Buffer) {
-    let c = Buffer.primary_cursor(b)
-    let row = c.row
+    let rows = cursor_rows(b)
+    if rows.is_empty() { return }
     let out: Vec<str> = []
+    let cs: Vec<Cursor> = []
     for k in 0..b.lines.len() {
         out.push(b.lines[k].clone())
-        if k == row { out.push("") }
+        if rows.contains(k) {
+            let at = out.len()
+            out.push("")
+            cs.push(Cursor { row: at, col: 0 })
+        }
     }
     b.lines = move out
-    b.cursors = [Cursor { row: row + 1, col: 0 }]
+    b.cursors = sort_cursors(cs)
     b.dirty = true
 }
 
 pub fn Buffer.insert_blank_above(mut b: Buffer) {
-    let c = Buffer.primary_cursor(b)
-    let row = c.row
+    let rows = cursor_rows(b)
+    if rows.is_empty() { return }
     let out: Vec<str> = []
+    let cs: Vec<Cursor> = []
     for k in 0..b.lines.len() {
-        if k == row { out.push("") }
+        if rows.contains(k) {
+            let at = out.len()
+            out.push("")
+            cs.push(Cursor { row: at, col: 0 })
+        }
         out.push(b.lines[k].clone())
     }
     b.lines = move out
-    b.cursors = [Cursor { row: row, col: 0 }]
+    b.cursors = sort_cursors(cs)
     b.dirty = true
 }
 

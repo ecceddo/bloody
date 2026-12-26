@@ -154,6 +154,13 @@ test "core buffer add cursor above" {
     assert Buffer.text(b) == "Zaa\nZbb"
 }
 
+test "add cursor below clamps utf8 column to a boundary" {
+    let b = Buffer.from_text(.None, "èx\n中文")
+    Buffer.set_cursor(mut b, 0, 2)
+    assert Buffer.add_cursor_below(mut b)
+    assert b.cursors[1] == Cursor { row: 1, col: 0 }
+}
+
 test "utf8 cursor moves and deletes by grapheme boundary" {
     let b = Buffer.from_text(.Some("u.txt"), "èx")
     Buffer.apply_motion(mut b, .Right)
@@ -248,4 +255,126 @@ test "buffer block yank delete and paste rectangle" {
     Buffer.paste(mut p, false)
     assert Buffer.text(p) == "abc\ndeXf\nghYi"
     assert p.cursors[0] == Cursor { row: 1, col: 3 }
+}
+
+test "multi cursor operator ranges apply at every cursor" {
+    let b = Buffer.from_text(.None, "abc def\nghi jkl")
+    b.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    Buffer.apply_operator(mut b, .Delete, .LineEnd)
+    assert Buffer.text(b) == "\n"
+    assert Buffer.cursor_count(b) == 2
+    assert b.cursors[0] == Cursor { row: 0, col: 0 }
+    assert b.cursors[1] == Cursor { row: 1, col: 0 }
+    assert b.register == "abc def\nghi jkl"
+
+    let y = Buffer.from_text(.None, "foo bar\nbaz qux")
+    y.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    Buffer.apply_operator(mut y, .Yank, .WordNext)
+    assert Buffer.text(y) == "foo bar\nbaz qux"
+    assert y.register == "foo \nbaz "
+    assert y.cursors[0] == Cursor { row: 0, col: 0 }
+    assert y.cursors[1] == Cursor { row: 1, col: 0 }
+
+    let ov = Buffer.from_text(.None, "abc\ndef\nghi")
+    ov.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    Buffer.apply_operator(mut ov, .Delete, .FileEnd)
+    assert Buffer.text(ov) == ""
+    assert ov.register == "abc\ndef\nghi"
+    assert Buffer.cursor_count(ov) == 1
+}
+
+test "multi cursor line ops yank delete and clear" {
+    let y = Buffer.from_text(.None, "one\ntwo\nthree")
+    y.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 2, col: 0 }]
+    Buffer.yank_line(mut y)
+    assert y.register == "one\nthree\n"
+    assert y.register_linewise
+    assert Buffer.text(y) == "one\ntwo\nthree"
+
+    let d = Buffer.from_text(.None, "one\ntwo\nthree\nfour")
+    d.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 2, col: 0 }]
+    Buffer.delete_line(mut d)
+    assert Buffer.text(d) == "two\nfour"
+    assert d.register == "one\nthree\n"
+    assert Buffer.cursor_count(d) == 2
+    assert d.cursors[0] == Cursor { row: 0, col: 0 }
+    assert d.cursors[1] == Cursor { row: 1, col: 0 }
+
+    let c = Buffer.from_text(.None, "one\ntwo\nthree")
+    c.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    Buffer.clear_line(mut c)
+    assert Buffer.text(c) == "\n\nthree"
+    assert c.register == "one\ntwo\n"
+    assert Buffer.cursor_count(c) == 2
+    assert c.cursors[0] == Cursor { row: 0, col: 0 }
+    assert c.cursors[1] == Cursor { row: 1, col: 0 }
+}
+
+test "multi cursor paste charwise linewise and multiline" {
+    let b = Buffer.from_text(.None, "ab\ncd")
+    b.register = "X"
+    b.register_linewise = false
+    b.register_block = false
+    b.cursors = [Cursor { row: 0, col: 1 }, Cursor { row: 1, col: 1 }]
+    Buffer.paste(mut b, false)
+    assert Buffer.text(b) == "abX\ncdX"
+    assert b.cursors[0] == Cursor { row: 0, col: 3 }
+    assert b.cursors[1] == Cursor { row: 1, col: 3 }
+
+    let ml = Buffer.from_text(.None, "aa\nbb")
+    ml.register = "X\nY"
+    ml.register_linewise = false
+    ml.register_block = false
+    ml.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    Buffer.paste(mut ml, false)
+    assert Buffer.text(ml) == "aX\nYa\nbX\nYb"
+    assert ml.cursors[0] == Cursor { row: 1, col: 1 }
+    assert ml.cursors[1] == Cursor { row: 3, col: 1 }
+
+    let lw = Buffer.from_text(.None, "aa\nbb\ncc")
+    lw.register = "L\n"
+    lw.register_linewise = true
+    lw.register_block = false
+    lw.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    Buffer.paste(mut lw, false)
+    assert Buffer.text(lw) == "aa\nL\nbb\nL\ncc"
+    assert lw.cursors[0] == Cursor { row: 1, col: 0 }
+    assert lw.cursors[1] == Cursor { row: 3, col: 0 }
+}
+
+test "multi cursor same line edits keep every cursor correct" {
+    let it = Buffer.from_text(.None, "abcd")
+    it.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 0, col: 2 }]
+    Buffer.insert_text(mut it, "X")
+    assert Buffer.text(it) == "XabXcd"
+    assert it.cursors[0] == Cursor { row: 0, col: 1 }
+    assert it.cursors[1] == Cursor { row: 0, col: 4 }
+
+    let nl = Buffer.from_text(.None, "abcd")
+    nl.cursors = [Cursor { row: 0, col: 1 }, Cursor { row: 0, col: 3 }]
+    Buffer.insert_newline(mut nl)
+    assert Buffer.text(nl) == "a\nbc\nd"
+    assert nl.cursors[0] == Cursor { row: 1, col: 0 }
+    assert nl.cursors[1] == Cursor { row: 2, col: 0 }
+
+    let bs = Buffer.from_text(.None, "abcd")
+    bs.cursors = [Cursor { row: 0, col: 1 }, Cursor { row: 0, col: 3 }]
+    Buffer.backspace(mut bs)
+    assert Buffer.text(bs) == "bd"
+    assert bs.cursors[0] == Cursor { row: 0, col: 0 }
+    assert bs.cursors[1] == Cursor { row: 0, col: 1 }
+
+    let join = Buffer.from_text(.None, "xy\nabcd")
+    join.cursors = [Cursor { row: 1, col: 0 }, Cursor { row: 1, col: 2 }]
+    Buffer.backspace(mut join)
+    assert Buffer.text(join) == "xyacd"
+    assert join.cursors[0] == Cursor { row: 0, col: 2 }
+    assert join.cursors[1] == Cursor { row: 0, col: 3 }
+
+    let dc = Buffer.from_text(.None, "abcd")
+    dc.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 0, col: 2 }]
+    Buffer.delete_char(mut dc)
+    assert Buffer.text(dc) == "bd"
+    assert dc.cursors[0] == Cursor { row: 0, col: 0 }
+    assert dc.cursors[1] == Cursor { row: 0, col: 1 }
 }

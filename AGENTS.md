@@ -131,8 +131,16 @@ Must-have:
     caller; sulle secondarie il feedback è il testo che compare dal vivo.
     La barra "a linea tra caratteri" stile GUI non è riproducibile in griglia
     terminale senza nascondere glifi o shiftare le righe: vietato simularla.
-  - Nessun tasto di default per aggiungere cursori sopra/sotto: solo API
-    `Buffer.add_cursor_below/above` (testate), `Ctrl-N`/`Ctrl-X` non mappati.
+  - Multi-cursor libero in Normal: `Ctrl-N` aggiunge un cursore alla riga
+    sotto e `Ctrl-P` alla riga sopra (stessa colonna, clamp a boundary UTF-8);
+    `Ctrl-X` azzera i cursori extra (anche `Esc` in Normal/Visual). Con più
+    cursori valgono su tutti: motion, `n`/`N`, operatori con motion
+    (`d`/`y`/`c`), operatori di riga (`dd`/`yy`/`cc`), text object interni
+    (`diw`/`ciw`/`yiw`, `di<char>`/`ci<char>`/`yi<char>`), `x`, `p`/`P`,
+    varianti Insert (`i`/`a`/`A`/`I`/`o`/`O`) e editing Insert
+    (typing/backspace/newline/frecce). Il registro unisce i testi dall'alto in
+    basso con newline; range sovrapposti si fondono. Anche più cursori sulla
+    stessa riga restano nelle posizioni corrette dopo edit e newline.
 - Yank/paste con clipboard di sistema (vedi §5).
 - Split pane **interni all'editor** (§4): tree di layout, crea/chiudi/focus/resize.
 - Fuzzy finder `f` (solo Normal e dashboard; in Insert `f` resta testo):
@@ -309,7 +317,7 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 
 ## 6. Verifica (gate, in quest'ordine)
 
-- Inner loop: `blood test` (183 test al momento di questo aggiornamento; il
+- Inner loop: `blood test` (194 test al momento di questo aggiornamento; il
   numero cambia, conta che siano tutti verdi e che i nuovi contratti abbiano test).
 - Typecheck del package: `blood check bloody` (il `blood check` globale fallisce
   per un bug upstream in batatui — errore nel pacchetto in `.blood/pkgs/`, non in
@@ -351,7 +359,9 @@ operatori su motion e text object interni (`diw`/`ciw`/`yiw`,
 `di<char>`/`ci<char>`/`yi<char>`); caratteri wide misurati in celle; `G` a
 inizio ultima riga con `dG` a fine file; undo/redo
 fedeli inclusa selezione Visual/Visual-Block; block-insert `I` edita tutte le
-righe con cursori unici e nessun cursore finto disegnato in Insert; yank/delete
+righe con cursori unici e nessun cursore finto disegnato in Insert; multi-cursor
+libero con `Ctrl-N`/`Ctrl-P`/`Ctrl-X`, operatori/text object/paste su ogni
+cursore; yank/delete
 blockwise in Visual-Block con paste a blocco; split interni;
 finder; ricerca `/` regex smartcase con incsearch live, evidenziazione in
 tutti i pannelli, `:nohlsearch` ed Esc che la spegne; yank in clipboard di

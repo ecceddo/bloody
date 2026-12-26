@@ -10,6 +10,9 @@ test "every declared keymap binding round-trips" {
     assert dashboard_bindings().len() >= 5
     assert label_for(.Left) == "left"
     assert label_for(.YankLine) == "yank line"
+    assert label_for(.CursorBelow) == "add cursor below"
+    assert label_for(.CursorAbove) == "add cursor above"
+    assert label_for(.ClearCursors) == "clear extra cursors"
 }
 
 test "keymap covers docs contract keys" {
@@ -17,7 +20,7 @@ test "keymap covers docs contract keys" {
     for b in bindings() { keys.push(b.keys.clone()) }
     for k in ["h", "j", "k", "l", "w", "b", "e", "gg", "G", "0", "$",
               "i", "a", "A", "I", "o", "O", "x", "dd", "yy", "cc",
-              "p", "P", "u", "\x12", "f", "/", "n", "N", "v", "V", "\x16", "H", "L",
+              "p", "P", "u", "\x12", "\x0e", "\x10", "\x18", "f", "/", "n", "N", "v", "V", "\x16", "H", "L",
               "\x17s", "\x17v", "\x17c", "\x17o", ":"] {
         assert keys.contains(k)
     }

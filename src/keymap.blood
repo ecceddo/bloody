@@ -12,6 +12,7 @@ pub enum Command {
     Insert, Append, AppendEnd, InsertStart, LineBelow, LineAbove
     DeleteChar, DeleteLine, YankLine, ChangeLine
     PasteAfter, PasteBefore, Undo, Redo
+    CursorBelow, CursorAbove, ClearCursors
     Search, SearchNext, SearchPrev
     Visual, VisualBlock
     SplitH, SplitV, ClosePane, OnlyPane
@@ -66,6 +67,9 @@ pub fn bindings() -> Vec<Binding> {
         Binding { keys: "P", cmd: .PasteBefore, label: "paste before" }
         Binding { keys: "u", cmd: .Undo, label: "undo" }
         Binding { keys: "\x12", cmd: .Redo, label: "redo" }
+        Binding { keys: "\x0e", cmd: .CursorBelow, label: "add cursor below" }
+        Binding { keys: "\x10", cmd: .CursorAbove, label: "add cursor above" }
+        Binding { keys: "\x18", cmd: .ClearCursors, label: "clear extra cursors" }
         Binding { keys: "f", cmd: .Finder, label: "fuzzy finder" }
         Binding { keys: "/", cmd: .Search, label: "search" }
         Binding { keys: "n", cmd: .SearchNext, label: "next match" }

@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 183 unit tests
+blood test                # 194 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -77,12 +77,19 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
 - `:home` unloads the editor back to the dashboard but keeps buffers open in
   the in-memory cache (unsaved edits included); an unsaved unnamed buffer
   blocks `:home` instead, since it has no name to come back to.
-- Multi-cursor: block-insert (`I` in Visual-Block) edits every selected line
-  live and in sync; cursors are always unique (collisions merge). No fake
-  cursors are drawn on secondary rows in Insert (Neovim block-insert style) —
-  the typed text appearing on every line is the feedback. Adding cursors
-  above/below exists as an API in `buffer.blood` (`add_cursor_below` /
-  `add_cursor_above`); no default keys in v0.1.
+- Multi-cursor: in Normal, `Ctrl-N` adds a cursor on the next line below and
+  `Ctrl-P` adds one on the line above (same column, clamped to UTF-8
+  boundaries); `Ctrl-X` clears extra cursors (`Esc` also clears them in
+  Normal/Visual). Motions, search `n`/`N`, operators with motions (`dw`,
+  `dG`, …), line operators (`dd`/`yy`/`cc`), inner text objects
+  (`diw`/`ciw`/`yiw`, `di<char>`/`ci<char>`/`yi<char>`), `x`, `p`/`P`, and
+  Insert variants (`i`/`a`/`A`/`I`/`o`/`O`) all apply at every cursor. The
+  register receives the selections from top to bottom, joined by newlines;
+  overlapping ranges merge and cursors stay unique. Editing primitives keep
+  every cursor at the right position even with several cursors on one line.
+  Visual-Block `I` still creates one cursor per selected line. No fake cursors
+  are drawn on secondary rows in Insert (Neovim block-insert style) — the
+  typed text appearing on every line is the feedback.
 
 ## Theme
 

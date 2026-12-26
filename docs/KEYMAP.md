@@ -22,6 +22,9 @@ Out of scope = not implemented, not documented.
 | `di<char>` `ci<char>` `yi<char>` | delete / change / yank inside the innermost enclosing delimiter pair on the current line; any delimiter character works (`()`, `[]`, `{}`, `<>`, quotes, or any same-character pair) |
 | `p` `P` | paste after / before (reads OSC 52, then system-process fallback, then internal register) |
 | `u` `Ctrl-R` | undo / redo (full snapshot: text, cursors, register, dirty, mode, anchor; history per buffer, survives pane switches and `:home` while cached; each `Enter` in Insert ends a step, so undo/redo move one typed line at a time) |
+| `Ctrl-N` | add a cursor on the next line below (same column, UTF-8 boundary) |
+| `Ctrl-P` | add a cursor on the previous line above (same column, UTF-8 boundary) |
+| `Ctrl-X` | clear extra cursors (keep the first) |
 | `/` | search prompt (overlay); live regex incsearch previews and highlights all matches in every pane (smartcase); `Enter` commits, `Esc` cancels and restores |
 | `n` `N` | next / previous regex match (wraps) |
 | `v` | Visual |
@@ -62,9 +65,14 @@ Out of scope = not implemented, not documented.
 | `Ctrl-V` | toggle between Visual and Visual-Block |
 | `I` (Visual-Block only) | block insert: one cursor per selected line at the left edge; typing applies live on every line. No fake cursors are drawn on secondary rows in Insert (Neovim-style) |
 
-Multi-cursor: no default keys add cursors above/below in v0.1
-(`Ctrl-N`/`Ctrl-X` are not mapped; `Buffer.add_cursor_below/above` exist as API).
-Cursors are always unique — colliding cursors merge.
+Multi-cursor: `Ctrl-N` adds a cursor below, `Ctrl-P` above and `Ctrl-X` clears
+extra cursors (`Esc` also clears them in Normal/Visual). Motions, `n`/`N`,
+operators on motions (`d`/`y`/`c`), line operators (`dd`/`yy`/`cc`), inner text
+objects (`diw`/`ciw`/`yiw`, `di<char>`/`ci<char>`/`yi<char>`), `x`, `p`/`P`,
+Insert typing/backspace/newline and Insert variants (`a`/`A`/`I`/`o`/`O`) apply
+at every cursor. The register joins yanked/deleted text from top to bottom with
+newlines; overlapping ranges merge. Cursors are always unique — colliding
+cursors merge.
 
 ## Cmdline (`:`)
 

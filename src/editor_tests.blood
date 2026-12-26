@@ -712,6 +712,44 @@ test "search regex, invalid patterns and live preview" {
     assert p.search == ""
 }
 
+test "multi cursor keys add below above and clear" {
+    let e = Editor.from_text(.None, "aa\nbb\ncc\ndd")
+    Editor.handle(mut e, "\x0e")
+    assert Buffer.cursor_count(e.buffer) == 2
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    assert e.buffer.cursors[1] == Cursor { row: 1, col: 0 }
+    assert Editor.cmd_display(e) == "^N"
+    Editor.handle(mut e, "\x0e")
+    assert Buffer.cursor_count(e.buffer) == 3
+    assert e.buffer.cursors[2] == Cursor { row: 2, col: 0 }
+    Editor.handle(mut e, "\x10")
+    assert Buffer.cursor_count(e.buffer) == 3
+    Editor.handle(mut e, "\x18")
+    assert Buffer.cursor_count(e.buffer) == 1
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+
+    Buffer.set_cursor(mut e.buffer, 1, 1)
+    Editor.handle(mut e, "\x10")
+    assert Buffer.cursor_count(e.buffer) == 2
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 1 }
+    assert e.buffer.cursors[1] == Cursor { row: 0, col: 1 }
+    assert Editor.cmd_display(e) == "^P"
+    Editor.handle(mut e, "i")
+    assert e.mode == .Insert
+    Editor.handle(mut e, "X")
+    assert Buffer.text(e.buffer) == "aXa\nbXb\ncc\ndd"
+    Editor.handle(mut e, "\x1b")
+    assert e.mode == .Normal
+    assert Buffer.cursor_count(e.buffer) == 1
+    assert e.buffer.cursors[0] == Cursor { row: 1, col: 2 }
+
+    // Esc in Normal clears extra cursors too
+    Editor.handle(mut e, "\x0e")
+    assert Buffer.cursor_count(e.buffer) == 2
+    Editor.handle(mut e, "\x1b")
+    assert Buffer.cursor_count(e.buffer) == 1
+}
+
 test "visual block G keeps the block column even at line start" {
     let e = Editor.from_text(.None, "abc\ndef\nghi")
     Editor.handle(mut e, "\x16")
@@ -818,4 +856,149 @@ test "visual block G and gg keep the block column" {
     Editor.handle(mut e2, "g")
     Editor.handle(mut e2, "g")
     assert e2.buffer.cursors[0] == Cursor { row: 0, col: 2 }
+}
+
+test "multi cursor inner word objects edit every cursor" {
+    let e = Editor.from_text(.Some("m.txt"), "hello world\nfoo bar")
+    e.buffer.cursors = [Cursor { row: 0, col: 7 }, Cursor { row: 1, col: 4 }]
+    feed(mut e, "diw")
+    assert Buffer.text(e.buffer) == "hello \nfoo "
+    assert e.buffer.register == "world\nbar"
+    assert Buffer.cursor_count(e.buffer) == 2
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 6 }
+    assert e.buffer.cursors[1] == Cursor { row: 1, col: 4 }
+
+    let c = Editor.from_text(.Some("m.txt"), "hello world\nfoo bar")
+    c.buffer.cursors = [Cursor { row: 0, col: 7 }, Cursor { row: 1, col: 4 }]
+    feed(mut c, "ciw")
+    assert c.mode == .Insert
+    assert Buffer.text(c.buffer) == "hello \nfoo "
+    assert c.buffer.register == "world\nbar"
+    assert Buffer.cursor_count(c.buffer) == 2
+    feed(mut c, "X")
+    assert Buffer.text(c.buffer) == "hello X\nfoo X"
+    Editor.handle(mut c, "\x1b")
+    assert Buffer.cursor_count(c.buffer) == 1
+    assert Buffer.text(c.buffer) == "hello X\nfoo X"
+
+    let y = Editor.from_text(.Some("m.txt"), "hello world\nfoo bar")
+    y.buffer.cursors = [Cursor { row: 0, col: 7 }, Cursor { row: 1, col: 4 }]
+    feed(mut y, "yiw")
+    assert Buffer.text(y.buffer) == "hello world\nfoo bar"
+    assert y.buffer.register == "world\nbar"
+    assert Buffer.cursor_count(y.buffer) == 2
+    assert y.buffer.cursors[0] == Cursor { row: 0, col: 6 }
+    assert y.buffer.cursors[1] == Cursor { row: 1, col: 4 }
+}
+
+test "multi cursor delimiter text object edits every cursor" {
+    let e = Editor.from_text(.Some("m.txt"), "a (one) b\nc (two) d")
+    e.buffer.cursors = [Cursor { row: 0, col: 4 }, Cursor { row: 1, col: 4 }]
+    feed(mut e, "di(")
+    assert Buffer.text(e.buffer) == "a () b\nc () d"
+    assert e.buffer.register == "one\ntwo"
+    assert Buffer.cursor_count(e.buffer) == 2
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 3 }
+    assert e.buffer.cursors[1] == Cursor { row: 1, col: 3 }
+}
+
+test "multi cursor motion operators and line operations" {
+    let e = Editor.from_text(.None, "abc def\nghi jkl")
+    e.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    feed(mut e, "dw")
+    assert Buffer.text(e.buffer) == "def\njkl"
+    assert e.buffer.register == "abc \nghi "
+    assert Buffer.cursor_count(e.buffer) == 2
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    assert e.buffer.cursors[1] == Cursor { row: 1, col: 0 }
+
+    let ov = Editor.from_text(.None, "abc\ndef\nghi")
+    ov.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    feed(mut ov, "dG")
+    assert Buffer.text(ov.buffer) == ""
+    assert ov.buffer.register == "abc\ndef\nghi"
+    assert Buffer.cursor_count(ov.buffer) == 1
+
+    let dd = Editor.from_text(.None, "one\ntwo\nthree\nfour")
+    dd.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 2, col: 0 }]
+    feed(mut dd, "dd")
+    assert Buffer.text(dd.buffer) == "two\nfour"
+    assert dd.buffer.register == "one\nthree\n"
+    assert Buffer.cursor_count(dd.buffer) == 2
+    assert dd.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    assert dd.buffer.cursors[1] == Cursor { row: 1, col: 0 }
+
+    let yy = Editor.from_text(.None, "one\ntwo\nthree")
+    yy.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 2, col: 0 }]
+    feed(mut yy, "yy")
+    assert yy.buffer.register == "one\nthree\n"
+    assert Buffer.text(yy.buffer) == "one\ntwo\nthree"
+    assert Buffer.cursor_count(yy.buffer) == 2
+
+    let cc = Editor.from_text(.None, "one\ntwo\nthree")
+    cc.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    feed(mut cc, "cc")
+    assert cc.mode == .Insert
+    assert Buffer.text(cc.buffer) == "\n\nthree"
+    assert cc.buffer.register == "one\ntwo\n"
+    assert Buffer.cursor_count(cc.buffer) == 2
+    feed(mut cc, "X")
+    assert Buffer.text(cc.buffer) == "X\nX\nthree"
+}
+
+test "multi cursor insert variants and paste edit every cursor" {
+    let a = Editor.from_text(.None, "ab\ncd")
+    a.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    feed(mut a, "aX")
+    assert Buffer.text(a.buffer) == "aXb\ncXd"
+    Editor.handle(mut a, "\x1b")
+
+    let cap = Editor.from_text(.None, "a\nb")
+    cap.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    feed(mut cap, "AX")
+    assert Buffer.text(cap.buffer) == "aX\nbX"
+    Editor.handle(mut cap, "\x1b")
+
+    let ins = Editor.from_text(.None, "ab\ncd")
+    ins.buffer.cursors = [Cursor { row: 0, col: 1 }, Cursor { row: 1, col: 1 }]
+    feed(mut ins, "IX")
+    assert Buffer.text(ins.buffer) == "Xab\nXcd"
+    Editor.handle(mut ins, "\x1b")
+
+    let o = Editor.from_text(.None, "aa\nbb\ncc")
+    o.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    feed(mut o, "oX")
+    assert Buffer.text(o.buffer) == "aa\nX\nbb\nX\ncc"
+    Editor.handle(mut o, "\x1b")
+
+    let cap_o = Editor.from_text(.None, "aa\nbb")
+    cap_o.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    feed(mut cap_o, "OX")
+    assert Buffer.text(cap_o.buffer) == "X\naa\nX\nbb"
+    Editor.handle(mut cap_o, "\x1b")
+
+    let p = Editor.from_text(.None, "ab\ncd")
+    p.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    p.buffer.register = "Z"
+    p.buffer.register_linewise = false
+    p.buffer.register_block = false
+    feed(mut p, "p")
+    assert Buffer.text(p.buffer) == "aZb\ncZd"
+    assert p.buffer.cursors[0] == Cursor { row: 0, col: 2 }
+    assert p.buffer.cursors[1] == Cursor { row: 1, col: 2 }
+}
+
+test "multi cursor search jump moves every cursor" {
+    let e = Editor.from_text(.None, "foo bar foo\nbaz foo")
+    e.buffer.cursors = [Cursor { row: 0, col: 0 }, Cursor { row: 1, col: 0 }]
+    e.search = "foo"
+    Editor.handle(mut e, "n")
+    assert e.hlsearch
+    assert Buffer.cursor_count(e.buffer) == 2
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 8 }
+    assert e.buffer.cursors[1] == Cursor { row: 1, col: 4 }
+    Editor.handle(mut e, "N")
+    assert Buffer.cursor_count(e.buffer) == 2
+    assert e.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+    assert e.buffer.cursors[1] == Cursor { row: 0, col: 8 }
 }

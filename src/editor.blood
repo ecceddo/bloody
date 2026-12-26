@@ -240,21 +240,19 @@ priv fn operator_apply(mut e: Editor, op: str, m: Motion) {
 }
 
 priv fn operator_text_object(mut e: Editor, op: str, obj: str) -> bool {
-    let (found, from, to) = Buffer.inner_text_object(e.buffer, obj)
-    if !found { return false }
+    let ranges = Buffer.inner_text_objects(e.buffer, obj.clone())
+    if ranges.is_empty() { return false }
     match op {
         "d" => {
             Editor.push_undo(mut e)
-            Buffer.delete_range(mut e.buffer, from, to)
-            Buffer.set_cursor(mut e.buffer, from.row, from.col)
+            Buffer.apply_ranges(mut e.buffer, .Delete, ranges)
         }
         "y" => {
-            Buffer.yank_range(mut e.buffer, from, to)
+            Buffer.apply_ranges(mut e.buffer, .Yank, ranges)
         }
         "c" => {
             Editor.push_undo(mut e)
-            Buffer.delete_range(mut e.buffer, from, to)
-            Buffer.set_cursor(mut e.buffer, from.row, from.col)
+            Buffer.apply_ranges(mut e.buffer, .Change, ranges)
             e.mode = .Insert
         }
         _ => { return false }
@@ -366,21 +364,30 @@ pub fn Editor.search_jump(mut e: Editor, forward: bool) {
             return
         }
     }
-    let cur = Buffer.primary_cursor(e.buffer)
-    let target = if forward {
-        search_forward(e.buffer.lines.clone(), cur, m)
-    } else {
-        search_backward(e.buffer.lines.clone(), cur, m)
+    let cursors = e.buffer.cursors.clone()
+    let out: Vec<Cursor> = []
+    let any = false
+    for raw in cursors {
+        let cur = Buffer.clamp_cursor(e.buffer, raw)
+        let target = if forward {
+            search_forward(e.buffer.lines.clone(), cur, m)
+        } else {
+            search_backward(e.buffer.lines.clone(), cur, m)
+        }
+        match target {
+            .Some(t) => {
+                out.push(t)
+                any = true
+            }
+            .None => out.push(cur)
+        }
     }
-    match target {
-        .Some(t) => {
-            Buffer.set_cursor(mut e.buffer, t.row, t.col)
-            e.hlsearch = true
-            e.message = ""
-        }
-        .None => {
-            e.message = "E: pattern not found: ${e.search}"
-        }
+    if any {
+        Buffer.set_cursors(mut e.buffer, out)
+        e.hlsearch = true
+        e.message = ""
+    } else {
+        e.message = "E: pattern not found: ${e.search}"
     }
 }
 
@@ -433,6 +440,9 @@ priv fn key_display(key: str) -> str {
         "\x1b[D" => "<Left>"
         "\x12" => "^R"
         "\x16" => "^V"
+        "\x0e" => "^N"
+        "\x10" => "^P"
+        "\x18" => "^X"
         _ => key.clone()
     }
 }
@@ -533,23 +543,35 @@ priv fn handle_normal(mut e: Editor, key: str) {
         "i" => Editor.begin_insert(mut e)
         "a" => {
             Editor.push_spec_undo(mut e)
-            let c = Buffer.primary_cursor(e.buffer)
-            let line = e.buffer.lines[c.row].clone()
-            let col = if c.col < line.len() { c.col + 1 } else { line.len() }
-            Buffer.set_cursor(mut e.buffer, c.row, col)
+            let cs: Vec<Cursor> = []
+            for raw in e.buffer.cursors.clone() {
+                let c = Buffer.clamp_cursor(e.buffer, raw)
+                let line = e.buffer.lines[c.row].clone()
+                let col = if c.col < line.len() { std.text.next_grapheme(line.clone(), c.col) } else { line.len() }
+                cs.push(Cursor { row: c.row, col: col })
+            }
+            Buffer.set_cursors(mut e.buffer, cs)
             e.mode = .Insert
         }
         "A" => {
             Editor.push_spec_undo(mut e)
-            let c = Buffer.primary_cursor(e.buffer)
-            let len = e.buffer.lines[c.row].len()
-            Buffer.set_cursor(mut e.buffer, c.row, len)
+            let cs: Vec<Cursor> = []
+            for raw in e.buffer.cursors.clone() {
+                let c = Buffer.clamp_cursor(e.buffer, raw)
+                let len = e.buffer.lines[c.row].len()
+                cs.push(Cursor { row: c.row, col: len })
+            }
+            Buffer.set_cursors(mut e.buffer, cs)
             e.mode = .Insert
         }
         "I" => {
             Editor.push_spec_undo(mut e)
-            let c = Buffer.primary_cursor(e.buffer)
-            Buffer.set_cursor(mut e.buffer, c.row, 0)
+            let cs: Vec<Cursor> = []
+            for raw in e.buffer.cursors.clone() {
+                let c = Buffer.clamp_cursor(e.buffer, raw)
+                cs.push(Cursor { row: c.row, col: 0 })
+            }
+            Buffer.set_cursors(mut e.buffer, cs)
             e.mode = .Insert
         }
         "o" => {
@@ -579,6 +601,9 @@ priv fn handle_normal(mut e: Editor, key: str) {
         }
         "u" => { let _ = Editor.undo(mut e) }
         "\x12" => { let _ = Editor.redo(mut e) }
+        "\x0e" => { let _ = Buffer.add_cursor_below(mut e.buffer) }
+        "\x10" => { let _ = Buffer.add_cursor_above(mut e.buffer) }
+        "\x18" => { Buffer.clear_cursors(mut e.buffer) }
         "n" => Editor.search_jump(mut e, true)
         "N" => Editor.search_jump(mut e, false)
         "v" => { e.visual_origin = Buffer.primary_cursor(e.buffer); e.anchor = e.visual_origin; e.mode = .Visual }
