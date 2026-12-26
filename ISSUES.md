@@ -3,12 +3,6 @@
 Solo problemi e gap reali. Il comportamento che funziona sta in
 `README.md` e `docs/KEYMAP.md`, non qui.
 
-## Bug
-
-- **Caratteri wide**: le colonne sono a grafemi (1 cella/grapheme per
-  cursori, selezioni e ricerca). I caratteri wide (CJK, 2 celle reali
-  in terminale) si disallineano.
-
 ## Gap dichiarati
 
 - **LSP**: `initialize`/`didOpen` cablati nel loop (spawn, pump,

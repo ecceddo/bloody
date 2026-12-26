@@ -168,6 +168,21 @@ test "utf8 cursor moves and deletes by grapheme boundary" {
     assert c.lines[0] == "a"
 }
 
+test "wide graphemes take two cells and map to byte columns" {
+    let line = "中文abc"
+    assert grapheme_cell_col(line.clone(), 0) == 0
+    assert grapheme_cell_col(line.clone(), 3) == 2
+    assert grapheme_cell_col(line.clone(), 6) == 4
+    assert grapheme_cell_col(line.clone(), 9) == 7
+    assert grapheme_byte_col(line.clone(), 2) == 3
+    assert grapheme_byte_col(line.clone(), 4) == 6
+    assert grapheme_byte_col(line.clone(), 5) == 7
+    assert grapheme_byte_col(line.clone(), 1) == 0
+    assert grapheme_width_at(line.clone(), 0) == 2
+    assert grapheme_width_at(line.clone(), 6) == 1
+    assert grapheme_width_at(line, 9) == 1
+}
+
 test "buffer block yank delete and paste rectangle" {
     let b = Buffer.from_text(.None, "abc\ndef\nghi")
     Buffer.yank_block(mut b, Cursor { row: 0, col: 1 }, Cursor { row: 1, col: 2 })

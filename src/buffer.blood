@@ -125,8 +125,8 @@ pub fn grapheme_cell_col(line: str, byte_col: u64) -> u64 {
     while col < target {
         let nx = std.text.next_grapheme(line, col)
         if nx <= col { break }
+        cell += std.text.grapheme_width(line[col..nx])
         col = nx
-        cell += 1
     }
     cell
 }
@@ -134,13 +134,24 @@ pub fn grapheme_cell_col(line: str, byte_col: u64) -> u64 {
 pub fn grapheme_byte_col(line: str, cell_col: u64) -> u64 {
     let cell = 0u64
     let col = 0u64
-    while cell < cell_col && col < line.len() {
+    while col < line.len() {
         let nx = std.text.next_grapheme(line, col)
         if nx <= col { break }
+        let w = std.text.grapheme_width(line[col..nx])
+        if cell + w > cell_col { break }
+        cell += w
         col = nx
-        cell += 1
     }
     col
+}
+
+pub fn grapheme_width_at(line: str, byte_col: u64) -> u64 {
+    let target = line.floor_char_boundary(core_min_u64(byte_col, line.len()))
+    if target >= line.len() { return 1 }
+    let nx = std.text.next_grapheme(line, target)
+    if nx <= target { return 1 }
+    let w = std.text.grapheme_width(line[target..nx])
+    if w == 0 { 1 } else { w }
 }
 
 pub fn Buffer.primary_cursor(b: Buffer) -> Cursor {

@@ -224,6 +224,44 @@ test "view cursor cells count graphemes not bytes" {
     assert f.buffer.cells[f.buffer.index(6, 0)].style.bg != theme.cursor().bg
 }
 
+test "view positions cursor, selection and search after wide characters" {
+    let buf = Buffer.from_text(.Some("t.txt"), "中文abc")
+    buf.cursors[0] = Cursor { row: 0, col: 6 }
+    let v = BufferView.from_buffer(buf, .Normal)
+    let area = batatui.rect(0, 0, 20, 1)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    assert f.buffer.cells[f.buffer.index(4 + 4, 0)].style.bg == theme.cursor().bg
+    assert f.buffer.cells[f.buffer.index(4 + 5, 0)].style.bg != theme.cursor().bg
+
+    // block cursor on a wide grapheme covers both cells
+    let wide = Buffer.from_text(.Some("t.txt"), "中文")
+    let vw = BufferView.from_buffer(wide, .Normal)
+    let fw = batatui.Terminal {}.frame(area)
+    let stw = ViewState.new()
+    fw.render_stateful_widget(vw, area, mut stw)
+    assert fw.buffer.cells[fw.buffer.index(4, 0)].style.bg == theme.cursor().bg
+    assert fw.buffer.cells[fw.buffer.index(5, 0)].style.bg == theme.cursor().bg
+
+    // selection from the start to 'a' covers both wide graphemes
+    let buf2 = Buffer.from_text(.Some("t.txt"), "中文abc")
+    let v2 = BufferView.from_buffer(buf2, .Visual)
+    v2.selection = .Some(Selection.linear(Cursor { row: 0, col: 0 }, Cursor { row: 0, col: 6 }))
+    v2.search = "abc"
+    let f2 = batatui.Terminal {}.frame(area)
+    let st2 = ViewState.new()
+    f2.render_stateful_widget(v2, area, mut st2)
+    assert f2.buffer.cells[f2.buffer.index(4 + 0, 0)].style.bg == theme.selected().bg
+    assert f2.buffer.cells[f2.buffer.index(4 + 1, 0)].style.bg == theme.selected().bg
+    assert f2.buffer.cells[f2.buffer.index(4 + 2, 0)].style.bg == theme.selected().bg
+    assert f2.buffer.cells[f2.buffer.index(4 + 3, 0)].style.bg == theme.selected().bg
+    assert f2.buffer.cells[f2.buffer.index(4 + 4, 0)].style.bg == theme.search_hl().bg
+    assert f2.buffer.cells[f2.buffer.index(4 + 5, 0)].style.bg == theme.search_hl().bg
+    assert f2.buffer.cells[f2.buffer.index(4 + 6, 0)].style.bg == theme.search_hl().bg
+    assert f2.buffer.cells[f2.buffer.index(4 + 7, 0)].style.bg != theme.search_hl().bg
+}
+
 test "inactive pane view draws no cursors" {
     let buf = Buffer.from_text(.Some("t.txt"), "abc\ndef")
     let v = BufferView.from_buffer(buf, .Normal)

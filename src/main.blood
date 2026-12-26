@@ -1906,6 +1906,27 @@ test "mouse click focuses pane and places cursor, wheel scrolls pane" {
     assert st.scroll == 3
 }
 
+test "mouse click maps wide characters to their cells" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "中文abc")
+    let area = batatui.rect(0, 0, 80, 24)
+    let f = batatui.Terminal {}.frame(area)
+    draw_app(mut f, mut app)
+    let body = app.body_area
+    // text starts 4 cells right of the body (gutter); 'a' is at cell 4
+    App.handle_mouse(mut app, 0, body.x + 4 + 4, body.y, false)
+    assert app.editor.buffer.cursors[0] == Cursor { row: 0, col: 6 }
+    // clicking the right half of 中 selects the grapheme start
+    App.handle_mouse(mut app, 0, body.x + 4 + 1, body.y, false)
+    assert app.editor.buffer.cursors[0] == Cursor { row: 0, col: 0 }
+}
+
 test "wheel scroll persists across redraw and keeps cursor visible" {
     let app = App {
         editor: Editor.start()

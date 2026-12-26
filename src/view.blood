@@ -119,8 +119,8 @@ priv fn paint_search(w: BufferView, i: u64, text_x: u64, text_w: u64, sx: u64, m
         }
         let nx = std.text.next_grapheme(line, col)
         if nx <= col { break }
+        cell += std.text.grapheme_width(line[col..nx])
         col = nx
-        cell += 1
     }
 }
 
@@ -155,9 +155,10 @@ priv fn apply_selection(w: BufferView, i: u64, text_x: u64, text_w: u64, sx: u64
             let c0b = min_u64(sel.start.col, sel.end.col)
             let c1b = if sel.start.col > sel.end.col { sel.start.col } else { sel.end.col }
             let c0 = grapheme_cell_col(line.clone(), c0b)
-            let c1 = grapheme_cell_col(line, c1b)
+            let c1 = grapheme_cell_col(line.clone(), c1b)
+            let c1w = grapheme_width_at(line, c1b)
             if i >= r0 && i <= r1 {
-                let vend = if c1 + 1 > sx { c1 + 1 - sx } else { 0 }
+                let vend = if c1 + c1w > sx { c1 + c1w - sx } else { 0 }
                 let span = min_u64(text_w, vend)
                 let v0 = if c0 > sx { c0 - sx } else { 0 }
                 if v0 < span {
@@ -288,13 +289,14 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
                 // no fake cursor (Neovim block-insert style) — typed text
                 // appears live on every block line instead.
             } else {
+                let cw = min_u64(grapheme_width_at(cline.clone(), c.col), text_w - col)
                 if selecting {
                     // Visual/Visual-Block: no block cursor over the selection;
                     // secondary cursors restyle their cell, glyph preserved.
-                    if ci > 0 && !cursor_in_search(w, c) { b.paint(batatui.rect(text_x + col, y, 1, 1), theme.cursor_secondary()) }
+                    if ci > 0 && !cursor_in_search(w, c) { b.paint(batatui.rect(text_x + col, y, cw, 1), theme.cursor_secondary()) }
                 } else {
                     let st = if ci == 0 { theme.cursor() } else { theme.cursor_secondary() }
-                    if !cursor_in_search(w, c) { b.paint(batatui.rect(text_x + col, y, 1, 1), st) }
+                    if !cursor_in_search(w, c) { b.paint(batatui.rect(text_x + col, y, cw, 1), st) }
                 }
             }
         }
