@@ -271,13 +271,14 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
   loro slot in Normal **senza alcun cursore dipinto** (`BufferView.active`).
   Mouse (SGR, attivo nel loop PTY): click su un pannello = focus + cursore
   alla posizione cliccata, wheel = scroll del pannello sotto il puntatore
-  (`ViewState.scroll` per-pannello), drag su un divisore = resize con la
-  stessa scala ratio delle chord `Ctrl-W +/-` (`LayoutTree.drag_resize`).
-  Leaf = vista con stato proprio: cursori e scroll per-pannello; le finestre
-  sullo stesso buffer (stesso `group` in `PaneState`) condividono il testo in
-  tempo reale via `propagate_live` (chiamata dopo ogni tasto, paste e
-  salvataggio; include `scroll_x`, che segue il pannello focale), file
-  diversi restano indipendenti.
+  (verticale 64/65 e orizzontale 66/67 o Shift+wheel 68/69, 3 righe/colonne
+  per notch; `ViewState.scroll`/`scroll_x` per-pannello, il cursore resta
+  nella finestra visibile), drag su un divisore = resize con la stessa scala
+  ratio delle chord `Ctrl-W +/-` (`LayoutTree.drag_resize`).
+  Leaf = vista con stato proprio: cursori e scroll (verticale e orizzontale)
+  per-pannello; le finestre sullo stesso buffer (stesso `group` in `PaneState`)
+  condividono il testo in tempo reale via `propagate_live` (chiamata dopo ogni
+  tasto, paste e salvataggio); file diversi restano indipendenti.
 - **Niente split nativi del terminale**: l'editor non crea, non controlla e non
   presume split di Ghostty/tmux/Zellij o di qualsiasi altro terminale ospitante.
   Nessuna shell-out per simulare tasti, nessuna keybind del terminale documentata

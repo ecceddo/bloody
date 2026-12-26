@@ -173,6 +173,23 @@ test "search highlights every match in the view" {
     assert f2.buffer.cells[f2.buffer.index(4 + 0, 0)].style.bg == theme.search_hl().bg
 }
 
+test "view keeps wheel scroll when cursor did not move" {
+    let content = "L0"
+    for i in 1..30 { content = "${content}\nL${i}" }
+    let buf = Buffer.from_text(.Some("t.txt"), content)
+    let v = BufferView.from_buffer(buf, .Normal)
+    let area = batatui.rect(0, 0, 20, 10)
+    let st = ViewState.new()
+    let f = batatui.Terminal {}.frame(area)
+    f.render_stateful_widget(v, area, mut st)
+    assert st.scroll == 0
+    st.scroll = 5
+    let f2 = batatui.Terminal {}.frame(area)
+    f2.render_stateful_widget(v, area, mut st)
+    assert st.scroll == 5
+    assert f2.buffer.plain().contains("L5")
+}
+
 test "view horizontal scroll keeps the cursor visible" {
     let buf = Buffer.from_text(.Some("t.txt"), "abcdefghijklmnopqrstuvwxyz0123")
     buf.cursors[0] = Cursor { row: 0, col: 25 }

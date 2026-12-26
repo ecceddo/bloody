@@ -83,7 +83,6 @@ pub fn App.propagate_live(mut app: App) {
     }
     if group.is_empty() { return }
     let src = app.editor.buffer.clone()
-    let focus_state = app.views.get_cloned(focus) ?? ViewState.new()
     let nm = src.name()
     if src.path is .Some(_) {
         if !app.buffer_names.contains(nm.clone()) { app.buffer_names.push(nm.clone()) }
@@ -104,9 +103,6 @@ pub fn App.propagate_live(mut app: App) {
                                 s.buffer.register_linewise = src.register_linewise
                                 s.buffer.register_block = src.register_block
                                 app.panes.insert(i, s)
-                                let vst = app.views.get_cloned(i) ?? ViewState.new()
-                                vst.scroll_x = focus_state.scroll_x
-                                app.views.insert(i, vst)
                             }
                         }
                         .None => {}
@@ -152,11 +148,43 @@ pub fn App.focus_to(mut app: App, id: u64) {
     }
 }
 
+priv fn max_line_cells(b: Buffer) -> u64 {
+    let max: u64 = 0
+    for line in b.lines {
+        let cells = grapheme_cell_col(line.clone(), line.len())
+        if cells > max { max = cells }
+    }
+    max
+}
+
+priv fn clamp_cursor_row_window(mut b: Buffer, top: u64, bottom: u64) {
+    if b.cursors.len() == 0 { return }
+    let cur = Buffer.primary_cursor(b)
+    if cur.row < top {
+        Buffer.set_cursor(mut b, top, cur.col)
+    } else if cur.row > bottom {
+        Buffer.set_cursor(mut b, bottom, cur.col)
+    }
+}
+
+priv fn clamp_cursor_col_window(mut b: Buffer, left: u64, text_w: u64) {
+    if b.cursors.len() == 0 || text_w == 0 { return }
+    let cur = Buffer.primary_cursor(b)
+    if cur.row >= b.lines.len() { return }
+    let line = b.lines[cur.row].clone()
+    let pcell = grapheme_cell_col(line.clone(), cur.col)
+    let right = left + text_w - 1
+    if pcell < left || pcell > right {
+        let target = if pcell < left { left } else { right }
+        Buffer.set_cursor(mut b, cur.row, grapheme_byte_col(line, target))
+    }
+}
+
 pub fn App.handle_mouse(mut app: App, button: u64, x: u64, y: u64, released: bool) {
     if !(app.editor.overlay is .None) { return }
     let panes = app.layout.rects(app.body_area)
     if panes.is_empty() { return }
-    if button == 64 || button == 65 {
+    if button >= 64 && button <= 69 {
         if released { return }
         let target: Option<Pane> = .None
         for p in panes {
@@ -167,7 +195,9 @@ pub fn App.handle_mouse(mut app: App, button: u64, x: u64, y: u64, released: boo
             .None => return
         }
         let inner = if panes.len() > 1 { pane.area.inner(1, 1) } else { pane.area }
-        let total = if pane.id == app.layout.focus {
+        let focused = pane.id == app.layout.focus
+        let st = app.views.get_cloned(pane.id) ?? ViewState.new()
+        let total = if focused {
             app.editor.buffer.lines.len()
         } else {
             let slot = app.panes.get_cloned(pane.id)
@@ -176,12 +206,66 @@ pub fn App.handle_mouse(mut app: App, button: u64, x: u64, y: u64, released: boo
                 .None => app.editor.buffer.lines.len()
             }
         }
-        let max_scroll = if total > inner.h { total - inner.h } else { 0 }
-        let st = app.views.get_cloned(pane.id) ?? ViewState.new()
-        if button == 64 {
-            st.scroll = if st.scroll > 3 { st.scroll - 3 } else { 0 }
+        if button == 64 || button == 65 {
+            let max_scroll = if total > inner.h { total - inner.h } else { 0 }
+            if button == 64 {
+                st.scroll = if st.scroll > 3 { st.scroll - 3 } else { 0 }
+            } else {
+                st.scroll = if st.scroll + 3 > max_scroll { max_scroll } else { st.scroll + 3 }
+            }
+            // Vertical wheel keeps the cursor inside the visible window and
+            // tells the view not to re-follow it (last_row == primary row).
+            if inner.h > 0 && total > 0 {
+                let last_vis = if st.scroll + inner.h > total { total - 1 } else { st.scroll + inner.h - 1 }
+                if focused {
+                    clamp_cursor_row_window(mut app.editor.buffer, st.scroll, last_vis)
+                    st.last_row = .Some(Buffer.primary_cursor(app.editor.buffer).row)
+                } else {
+                    let slot = app.panes.get_cloned(pane.id)
+                    match slot {
+                        .Some(s) => {
+                            clamp_cursor_row_window(mut s.buffer, st.scroll, last_vis)
+                            st.last_row = .Some(Buffer.primary_cursor(s.buffer).row)
+                            app.panes.insert(pane.id, s)
+                        }
+                        .None => {}
+                    }
+                }
+            }
         } else {
-            st.scroll = if st.scroll + 3 > max_scroll { max_scroll } else { st.scroll + 3 }
+            // Horizontal wheel (66 left / 67 right, 68/69 shift+wheel): 3 cells
+            // per notch, independent per pane.
+            let num_w = if count_digits(total) + 1 > 3 { count_digits(total) + 1 } else { 3 }
+            let text_w = if inner.w > num_w + 1 { inner.w - num_w - 1 } else { 0 }
+            let max_cells = if focused {
+                max_line_cells(app.editor.buffer)
+            } else {
+                let slot = app.panes.get_cloned(pane.id)
+                match slot {
+                    .Some(s) => max_line_cells(s.buffer)
+                    .None => 0
+                }
+            }
+            let max_sx = if text_w > 0 && max_cells + 1 > text_w { max_cells + 1 - text_w } else { 0 }
+            if button == 66 || button == 68 {
+                st.scroll_x = if st.scroll_x > 3 { st.scroll_x - 3 } else { 0 }
+            } else {
+                st.scroll_x = if st.scroll_x + 3 > max_sx { max_sx } else { st.scroll_x + 3 }
+            }
+            if text_w > 0 && total > 0 {
+                if focused {
+                    clamp_cursor_col_window(mut app.editor.buffer, st.scroll_x, text_w)
+                } else {
+                    let slot = app.panes.get_cloned(pane.id)
+                    match slot {
+                        .Some(s) => {
+                            clamp_cursor_col_window(mut s.buffer, st.scroll_x, text_w)
+                            app.panes.insert(pane.id, s)
+                        }
+                        .None => {}
+                    }
+                }
+            }
         }
         app.views.insert(pane.id, st)
         return
@@ -1667,7 +1751,39 @@ test "mouse click focuses pane and places cursor, wheel scrolls pane" {
     assert st.scroll == 3
 }
 
-test "horizontal scroll follows the focused pane in both split panes" {
+test "wheel scroll persists across redraw and keeps cursor visible" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    let content = "L0"
+    for i in 1..30 { content = "${content}\nL${i}" }
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), content)
+    let area = batatui.rect(0, 0, 80, 24)
+    let f = batatui.Terminal {}.frame(area)
+    draw_app(mut f, mut app)
+    // wheel down inside the single-pane body
+    App.handle_mouse(mut app, 65, 10, 6, false)
+    let st = app.views.get_cloned(0) ?? ViewState.new()
+    assert st.scroll == 3
+    assert app.editor.buffer.cursors[0].row == 3
+    let f2 = batatui.Terminal {}.frame(area)
+    draw_app(mut f2, mut app)
+    let st2 = app.views.get_cloned(0) ?? ViewState.new()
+    assert st2.scroll == 3
+    // top visible line is now line index 3 (shown as current line 4)
+    assert f2.buffer.cells[f2.buffer.index(5, 3)].symbol == "L"
+    assert f2.buffer.cells[f2.buffer.index(6, 3)].symbol == "3"
+    // wheel up goes back to the top
+    App.handle_mouse(mut app, 64, 10, 6, false)
+    let st3 = app.views.get_cloned(0) ?? ViewState.new()
+    assert st3.scroll == 0
+}
+
+test "horizontal scroll is independent per split pane" {
     let app = App {
         editor: Editor.start()
         dash: Dashboard.new([])
@@ -1689,7 +1805,44 @@ test "horizontal scroll follows the focused pane in both split panes" {
     let st_focus = app.views.get_cloned(1) ?? ViewState.new()
     let st_other = app.views.get_cloned(0) ?? ViewState.new()
     assert st_focus.scroll_x > 0
-    assert st_other.scroll_x == st_focus.scroll_x
+    assert st_other.scroll_x == 0
     assert f.cursor == .Some((77, 4))
+}
+
+test "horizontal wheel scrolls only the pane under the pointer" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "0123456789012345678901234567890123456789012345678901234567890123456789")
+    app.body_area = batatui.rect(0, 0, 80, 24)
+    App.split_pane(mut app, true)
+    let area = batatui.rect(0, 0, 80, 24)
+    let f = batatui.Terminal {}.frame(area)
+    draw_app(mut f, mut app)
+    let panes = app.layout.rects(app.body_area)
+    let right = panes[1].area
+    // horizontal wheel right over the right pane
+    App.handle_mouse(mut app, 67, right.x + 2, right.y + 2, false)
+    let st_r = app.views.get_cloned(1) ?? ViewState.new()
+    let st_l = app.views.get_cloned(0) ?? ViewState.new()
+    assert st_r.scroll_x == 3
+    assert st_l.scroll_x == 0
+    // redraw keeps the horizontal scroll only on that pane
+    let f2 = batatui.Terminal {}.frame(area)
+    draw_app(mut f2, mut app)
+    let st_r2 = app.views.get_cloned(1) ?? ViewState.new()
+    let st_l2 = app.views.get_cloned(0) ?? ViewState.new()
+    assert st_r2.scroll_x == 3
+    assert st_l2.scroll_x == 0
+    // cursor column is clamped into the visible horizontal window
+    assert grapheme_cell_col(app.editor.buffer.lines[0].clone(), app.editor.buffer.cursors[0].col) == 3
+    // wheel left comes back
+    App.handle_mouse(mut app, 66, right.x + 2, right.y + 2, false)
+    let st_r3 = app.views.get_cloned(1) ?? ViewState.new()
+    assert st_r3.scroll_x == 0
 }
 

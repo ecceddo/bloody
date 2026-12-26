@@ -27,6 +27,7 @@ pub struct ViewState {
     pub scroll: u64 = 0
     pub scrolloff: u64 = 3
     pub scroll_x: u64 = 0
+    pub last_row: Option<u64> = .None
 }
 
 pub fn ViewState.new() -> ViewState {
@@ -195,17 +196,27 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
         if h >= total {
             top = 0
         } else {
-            if row < top + off {
-                top = if row > off { row - off } else { 0 }
+            // Scrolloff re-follows the cursor only when the primary row changed:
+            // a wheel scroll (same row) must keep the requested position instead
+            // of snapping back to the old cursor window.
+            let cursor_moved = match state.last_row {
+                .Some(lr) => lr != primary.row
+                .None => true
             }
-            if row + off >= top + h {
-                let want = row + off + 1
-                top = if want > h { want - h } else { 0 }
+            if cursor_moved {
+                if row < top + off {
+                    top = if row > off { row - off } else { 0 }
+                }
+                if row + off >= top + h {
+                    let want = row + off + 1
+                    top = if want > h { want - h } else { 0 }
+                }
             }
             let max_top = total - h
             top = min_u64(top, max_top)
         }
         state.scroll = top
+        state.last_row = .Some(primary.row)
 
         let num_w = if digits(total) + 1 > 3 { digits(total) + 1 } else { 3 }
         let text_x = area.x + min_u64(num_w + 1, area.w)

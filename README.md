@@ -43,7 +43,8 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
   (`:bd!` forces). Panes are independent: each keeps its own buffer, cursor
   and scroll, and `:e` in a pane opens the file only there. Mouse: click a
   pane to focus it and place the cursor, wheel scrolls the pane under the
-  pointer, dragging a divider resizes the split.
+  pointer (vertically, or horizontally with a horizontal wheel / Shift+wheel),
+  dragging a divider resizes the split.
 - Fuzzy finder `f` in Normal and on the dashboard (walk respects `.gitignore`
   + `pkg/fuzzy`). `/` in Normal/Visual is in-file search instead: type the
   pattern, Enter jumps to the next match, `n`/`N` repeat it, and every match
