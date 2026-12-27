@@ -448,7 +448,17 @@ priv fn key_display(key: str) -> str {
     }
 }
 
+priv fn is_motion_key(key: str) -> bool {
+    match key {
+        "h" | "j" | "k" | "l" | "w" | "b" | "e" | "0" | "$" | "G" | "g" | "n" | "N" | "\x0e" | "\x10" | "\x1b[A" | "\x1b[B" | "\x1b[C" | "\x1b[D" => true
+        _ => false
+    }
+}
+
 pub fn Editor.handle(mut e: Editor, key: str) {
+    // Muovere il cursore scarta il messaggio transitorio (yank, written...):
+    // cosi' il diagnostic sotto il cursore puo' mostrarsi muovendosi da tastiera.
+    if is_motion_key(key) { e.message = "" }
     if e.mode is .Insert {
         handle_insert(mut e, key)
         return

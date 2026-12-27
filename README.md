@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 206 unit tests
+blood test                # 207 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -126,7 +126,8 @@ UI loop (diagnostics counter in the status line, `null` replies to
 server→client requests), and `gd` in Normal jumps to the definition when
 the server offers it. Diagnostic ranges are underlined in the buffer
 (red for errors, amber for warnings) and the diagnostic under the cursor
-shows its message in the message line. Positions are converted between
+shows its message in the message line (cursor motions and clicks clear
+transient messages such as yank confirmations). Positions are converted between
 editor byte columns and LSP UTF-16 units. Without config: `LSP: off`.
 Sync is full-text only (no incremental edits, no `didSave`/`didClose`);
 `rootUri` is the file's parent directory.

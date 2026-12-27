@@ -355,6 +355,7 @@ pub fn App.handle_mouse(mut app: App, button: u64, x: u64, y: u64, released: boo
     let cell_off = if x > text_x { x - text_x } else { 0 }
     let byte_col = grapheme_byte_col(line, st.scroll_x + cell_off)
     Buffer.set_cursor(mut app.editor.buffer, row, byte_col)
+    app.editor.message = ""
 }
 
 pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
@@ -2071,9 +2072,11 @@ test "mouse click focuses pane and places cursor, wheel scrolls pane" {
     App.split_pane(mut app, true)
     assert app.layout.focus == 1
 
+    app.editor.message = "yank: internal"
     App.handle_mouse(mut app, 0, 6, 3, false)
     assert app.layout.focus == 0
     assert app.editor.buffer.cursors[0] == Cursor { row: 2, col: 1 }
+    assert app.editor.message == ""
 
     App.handle_mouse(mut app, 65, 10, 5, false)
     let st = app.views.get_cloned(0) ?? ViewState.new()

@@ -52,6 +52,23 @@ test "core editor gd sets goto definition flag in normal mode" {
     assert e2.last_cmd == "gg"
 }
 
+test "core editor motions clear transient messages" {
+    let e = Editor.from_text(.None, "abc\ndef")
+    e.message = "yank: internal"
+    Editor.handle(mut e, "l")
+    assert e.message == ""
+    assert e.buffer.cursors[0].col == 1u64
+
+    e.message = "yank: internal"
+    Editor.handle(mut e, "\x1b[B")
+    assert e.message == ""
+    assert e.buffer.cursors[0].row == 1u64
+
+    e.message = "yank: internal"
+    feed(mut e, "i")
+    assert e.message == "yank: internal"
+}
+
 test "core editor insert variants i a A I" {
     let e = Editor.from_text(.None, "abc")
     Editor.handle(mut e, "i")
