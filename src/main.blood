@@ -34,6 +34,7 @@ pub struct App {
     pub lsp_name: str = ""
     pub diag_errors: u64 = 0
     pub diag_warnings: u64 = 0
+    pub diags: Vec<Diagnostic> = []
     pub body_area: batatui.Rect = batatui.Rect {}
     pub name_input: str = ""
     pub search_input: str = ""
@@ -1074,6 +1075,22 @@ priv fn message_style(msg: str, fallback: batatui.Style) -> batatui.Style {
     if msg.starts_with("E:") { theme.accent() } else { fallback }
 }
 
+// Testo del diagnostic sotto il cursore primario ("" se nessuno): gli
+// errori severity 1 sono prefissati "E:" cosi' message_style li tinge.
+priv fn diagnostic_message(app: App) -> str {
+    if app.diags.is_empty() || app.editor.buffer.lines.is_empty() { return "" }
+    let cursor = Buffer.primary_cursor(app.editor.buffer)
+    if cursor.row >= app.editor.buffer.lines.len() { return "" }
+    let line = app.editor.buffer.lines[cursor.row].clone()
+    let ch = utf16_col(line, cursor.col)
+    match diagnostic_at(app.diags.view_of(), cursor.row, ch) {
+        .Some(d) => {
+            if d.severity == 1u64 { "E: ${d.message}" } else { d.message.clone() }
+        }
+        .None => ""
+    }
+}
+
 pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let area = frame.buffer.area
     let cmd_from_dash = app.editor.overlay is .Cmdline && !app.editor.has_file
@@ -1150,12 +1167,14 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         } else {
             highlight_buffer(pane_buf.clone())
         }
+        let pane_diags: Vec<Diagnostic> = if pane_buf.name() == app.editor.buffer.name() { app.diags.clone() } else { [] }
         let highlighted = BufferView {
             lines: pane_buf.lines.clone()
             cursors: pane_buf.cursors.clone()
             selection: sel
             mode: if focused_pane { app.editor.mode } else { .Normal }
             spans: p_spans
+            diagnostics: pane_diags
             bare: bare
             search: if app.editor.hlsearch { app.editor.search.clone() } else { "" }
             active: focused_pane
@@ -1218,6 +1237,12 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         } else if !app.editor.message.is_empty() {
             let st = message_style(app.editor.message.clone(), theme.cmdline())
             let _ = frame.buffer.write(rows[3], app.editor.message.clone(), st)
+        } else {
+            let dm = diagnostic_message(app)
+            if !dm.is_empty() {
+                let st = message_style(dm.clone(), theme.cmdline())
+                let _ = frame.buffer.write(rows[3], dm, st)
+            }
         }
     }
     if rows[4].h > 0 {
@@ -1363,6 +1388,7 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
             app.lsp_name = new_name
             app.diag_errors = 0
             app.diag_warnings = 0
+            app.diags = []
             let prev = std.mem.replace(mut lsp, restarted)
             match prev { .Some(x) => Session.stop(move x), .None => {} }
             lsp_path = cur_name
@@ -1420,6 +1446,10 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
                 if owned.errors != app.diag_errors || owned.warnings != app.diag_warnings { redraw = true }
                 app.diag_errors = owned.errors
                 app.diag_warnings = owned.warnings
+                if owned.diagnostics != app.diags {
+                    app.diags = owned.diagnostics.clone()
+                    redraw = true
+                }
                 let text_now = Buffer.text(app.editor.buffer)
                 owned.change(text_now)
                 match owned.take_definition() {
@@ -1748,6 +1778,23 @@ test "dashboard shows persistent unsaved warning with file names" {
     let f = batatui.Terminal {}.frame(area)
     draw_app(mut f, mut app)
     assert f.buffer.plain().contains("E: unsaved: y.txt")
+}
+
+test "diagnostic message shows the error under the cursor" {
+    let app = App {
+        editor: Editor.from_text(.Some("x.cpp"), "let bad = 42")
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.diags = [Diagnostic { range: Range { start: Position { line: 0, character: 4 }, end: Position { line: 0, character: 7 } }, severity: 1, message: "bad name" }]
+    app.editor.buffer.cursors[0].col = 5
+    assert diagnostic_message(app) == "E: bad name"
+    app.editor.buffer.cursors[0].col = 0
+    assert diagnostic_message(app) == ""
+
+    app.diags = [Diagnostic { range: Range { start: Position { line: 0, character: 4 }, end: Position { line: 0, character: 7 } }, severity: 2, message: "meh" }]
+    app.editor.buffer.cursors[0].col = 6
+    assert diagnostic_message(app) == "meh"
 }
 
 test "E: messages use the accent style everywhere" {

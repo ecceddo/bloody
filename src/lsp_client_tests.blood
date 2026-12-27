@@ -217,6 +217,55 @@ test "lsp utf16 columns convert both ways and clamp" {
     assert byte_col_for_utf16("abc".clone(), 2u64) == 2u64
 }
 
+priv fn mk_diag(sl: u64, sc: u64, el: u64, ec: u64, sev: u64, msg: str) -> Diagnostic {
+    Diagnostic {
+        range: Range { start: Position { line: sl, character: sc }, end: Position { line: el, character: ec } },
+        severity: sev,
+        message: msg.clone()
+    }
+}
+
+test "lsp diagnostic_segments maps ranges to byte segments per line" {
+    let diags: Vec<Diagnostic> = [mk_diag(0, 4, 0, 7, 1, "bad name")]
+    let segs: Vec<DiagSegment> = diagnostic_segments(diags.view_of(), 0, "let bad = 42".clone())
+    assert segs.len() == 1u64
+    assert segs[0].lo == 4u64
+    assert segs[0].hi == 7u64
+    assert segs[0].severity == 1u64
+    assert diagnostic_segments(diags.view_of(), 1, "altra".clone()).is_empty()
+
+    let multi: Vec<Diagnostic> = [mk_diag(0, 2, 2, 3, 2, "ampio")]
+    let s0: Vec<DiagSegment> = diagnostic_segments(multi.view_of(), 0, "abcdef".clone())
+    assert s0[0].lo == 2u64 && s0[0].hi == 6u64
+    let s1: Vec<DiagSegment> = diagnostic_segments(multi.view_of(), 1, "abcdef".clone())
+    assert s1[0].lo == 0u64 && s1[0].hi == 6u64
+    let s2: Vec<DiagSegment> = diagnostic_segments(multi.view_of(), 2, "abcdef".clone())
+    assert s2[0].lo == 0u64 && s2[0].hi == 3u64
+    assert s2[0].severity == 2u64
+
+    let uni: Vec<Diagnostic> = [mk_diag(0, 1, 0, 2, 1, "x")]
+    let su: Vec<DiagSegment> = diagnostic_segments(uni.view_of(), 0, "éx".clone())
+    assert su[0].lo == 2u64 && su[0].hi == 3u64
+
+    let point: Vec<Diagnostic> = [mk_diag(0, 2, 0, 2, 1, "punto")]
+    assert diagnostic_segments(point.view_of(), 0, "abc".clone()).is_empty()
+}
+
+test "lsp diagnostic_at finds containing range end-exclusive" {
+    let diags: Vec<Diagnostic> = [mk_diag(1, 4, 1, 7, 1, "bad name")]
+    assert diagnostic_at(diags.view_of(), 1, 4).is_some()
+    assert diagnostic_at(diags.view_of(), 1, 6).is_some()
+    assert diagnostic_at(diags.view_of(), 1, 7).is_none()
+    assert diagnostic_at(diags.view_of(), 1, 3).is_none()
+    assert diagnostic_at(diags.view_of(), 0, 5).is_none()
+    let m: str = match diagnostic_at(diags.view_of(), 1, 5) { .Some(d) => d.message.clone(), .None => "" }
+    assert m == "bad name"
+
+    let point: Vec<Diagnostic> = [mk_diag(2, 2, 2, 2, 2, "punto")]
+    assert diagnostic_at(point.view_of(), 2, 2).is_some()
+    assert diagnostic_at(point.view_of(), 2, 3).is_none()
+}
+
 test "lsp parse_diagnostics ignores other methods and invalid json" {
     let other = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"u\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}},\"severity\":1,\"message\":\"m\"}]}}"
     assert must_report(other).uri == "u"

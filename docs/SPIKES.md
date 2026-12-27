@@ -94,7 +94,11 @@ server e invia `initialize` (+ `didOpen` pendente finché la risposta non
 arriva), il loop UI in `src/main.blood` pompa la sessione a ogni giro
 (`Session.pump`, contatori diagnostici in status line), riavvia la sessione
 al cambio buffer e la ferma all'uscita con `shutdown`+`exit` (best effort,
-poi chiusura stdio).
+poi chiusura stdio). I diagnostic della sessione (filtrati per URI) sono
+conservati: la view li sottolinea nel buffer (rosso errori, ambra warning,
+underline classica batatui — niente curly) e il diagnostic sotto il cursore
+mostra il suo testo nella riga messaggi quando non c'è un altro messaggio
+in attesa.
 
 Sync e richieste, cablati e verificati contro `blood lsp` reale via PTY:
 `Session.change` invia `didChange` full-text con versione incrementale ogni

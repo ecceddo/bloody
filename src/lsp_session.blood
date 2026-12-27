@@ -27,6 +27,7 @@ pub struct Session {
     pub definition_id: i64 = 0
     pub next_id: i64 = 100
     pub pending_definition: Option<DefinitionTarget> = .None
+    pub diagnostics: Vec<Diagnostic> = []
 }
 
 pub fn config_path() -> str needs { std.sys.Env } {
@@ -171,9 +172,12 @@ pub fn Session.pump(mut s: Session) needs { std.sys.Process } {
                 let maybe = parse_diagnostics(f.body)
                 match maybe {
                     .Some(report) => {
-                        let (e, w) = count_errors_warnings(report.diagnostics)
-                        s.errors = e
-                        s.warnings = w
+                        if report.uri == s.uri {
+                            let (e, w) = count_errors_warnings(report.diagnostics.view_of())
+                            s.errors = e
+                            s.warnings = w
+                            s.diagnostics = report.diagnostics
+                        }
                     }
                     .None => {}
                 }

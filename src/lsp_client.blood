@@ -396,6 +396,46 @@ pub fn parse_diagnostics(body: str) -> Option<DiagnosticsReport> {
     }
 }
 
+// Segmento di un diagnostic su una singola riga, in colonne byte.
+@derive(Copy, Eq, Show)
+pub struct DiagSegment {
+    pub lo: u64
+    pub hi: u64
+    pub severity: u64
+}
+
+// Segmenti (byte) dei diagnostic che toccano `line_no` di `line`.
+// I range LSP sono in unita' UTF-16, end-esclusivi; un range che copre
+// piu' righe paga i bordi: inizio riga sulla prima, fine riga sulle altre.
+pub fn diagnostic_segments(diags: [Diagnostic], line_no: u64, line: str) -> Vec<DiagSegment> {
+    let out: Vec<DiagSegment> = []
+    let line_units: u64 = utf16_col(line.clone(), line.len())
+    for d in diags {
+        if line_no < d.range.start.line || line_no > d.range.end.line { continue }
+        let lo16 = if line_no == d.range.start.line { d.range.start.character } else { 0u64 }
+        let hi16 = if line_no == d.range.end.line { d.range.end.character } else { line_units }
+        let seg = DiagSegment {
+            lo: byte_col_for_utf16(line.clone(), lo16),
+            hi: byte_col_for_utf16(line.clone(), hi16),
+            severity: d.severity
+        }
+        if seg.hi > seg.lo { out.push(seg) }
+    }
+    out
+}
+
+// Primo diagnostic il cui range contiene (line_no, character UTF-16).
+// End-esclusivo, ma un range puntuale (start == end) contiene il suo punto.
+pub fn diagnostic_at(diags: [Diagnostic], line_no: u64, character: u64) -> Option<Diagnostic> {
+    for d in diags {
+        let after_start = line_no > d.range.start.line || (line_no == d.range.start.line && character >= d.range.start.character)
+        let before_end = line_no < d.range.end.line || (line_no == d.range.end.line && character < d.range.end.character)
+        let point = line_no == d.range.start.line && line_no == d.range.end.line && character == d.range.start.character && d.range.start.character == d.range.end.character
+        if after_start && (before_end || point) { return .Some(d.clone()) }
+    }
+    .None
+}
+
 // Contatori per la status line: (errori, warning).
 pub fn count_errors_warnings(diags: [Diagnostic]) -> (u64, u64) {
     let errors: u64 = 0u64

@@ -40,6 +40,7 @@ pub struct BufferView {
     pub selection: Option<Selection>
     pub mode: Mode
     pub spans: Vec<Vec<batatui.Span>> = []
+    pub diagnostics: Vec<Diagnostic> = []
     pub bare: bool = false
     pub search: str = ""
     pub active: bool = true
@@ -62,6 +63,49 @@ priv fn digits(n: u64) -> u64 {
         d += 1
     }
     d
+}
+
+priv fn diag_underline_color(severity: u64) -> batatui.Color {
+    if severity == 1u64 { return theme.red() }
+    if severity == 2u64 { return theme.amber() }
+    theme.gray()
+}
+
+// Spezza gli span ai bordi dei segmenti diagnostici della riga e patcha
+// lo stile dei pezzi coperti con underline colorata (fg/bg invariati).
+priv fn apply_diag_spans(spans: Vec<batatui.Span>, segs: Vec<DiagSegment>) -> Vec<batatui.Span> {
+    if segs.is_empty() { return spans.clone() }
+    let out: Vec<batatui.Span> = []
+    let pos = 0u64
+    for sp in spans {
+        let content = sp.content.clone()
+        let start = pos
+        let end = pos + content.len()
+        pos = end
+        let cur = start
+        while cur < end {
+            let next = end
+            let sev = 0u64
+            for seg in segs {
+                if seg.lo <= cur && cur < seg.hi {
+                    sev = seg.severity
+                    if seg.hi < next { next = seg.hi }
+                } else if seg.lo > cur && seg.lo < next {
+                    next = seg.lo
+                }
+            }
+            if next <= cur { break }
+            let piece: str = content[cur - start..next - start].clone()
+            let st = if sev == 0u64 {
+                sp.style
+            } else {
+                sp.style.patch(batatui.Style { underline: diag_underline_color(sev), add: batatui.UNDERLINED })
+            }
+            out.push(batatui.Span { content: piece, style: st })
+            cur = next
+        }
+    }
+    out
 }
 
 priv fn patch_spans(spans: Vec<batatui.Span>) -> Vec<batatui.Span> {
@@ -248,11 +292,12 @@ impl batatui.StatefulWidget<ViewState> for BufferView {
             if text_w > 0 {
                 let tr = batatui.rect(text_x, y, text_w, 1)
                 if i < w.spans.len() && w.spans[i].len() > 0 {
-                    let use_spans = if !w.bare && !selecting && i == primary.row {
+                    let patched = if !w.bare && !selecting && i == primary.row {
                         patch_spans(w.spans[i].clone())
                     } else {
                         w.spans[i].clone()
                     }
+                    let use_spans = apply_diag_spans(patched, diagnostic_segments(w.diagnostics.view_of(), i, w.lines[i].clone()))
                     let vis = visible_spans(use_spans, state.scroll_x, text_w)
                     let ln = batatui.Line { spans: vis }
                     batatui.Line.render(ln, tr, mut b)

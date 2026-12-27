@@ -299,6 +299,31 @@ test "view positions cursor, selection and search after wide characters" {
     assert f2.buffer.cells[f2.buffer.index(4 + 7, 0)].style.bg != theme.search_hl().bg
 }
 
+test "view underlines diagnostic ranges by severity" {
+    let buf = Buffer.from_text(.Some("t.txt"), "let bad = 42\nok")
+    let v = BufferView.from_buffer(buf, .Normal)
+    v.spans = [[batatui.Span { content: "let bad = 42", style: theme.base() }], [batatui.Span { content: "ok", style: theme.base() }]]
+    v.diagnostics = [
+        Diagnostic { range: Range { start: Position { line: 0, character: 4 }, end: Position { line: 0, character: 7 } }, severity: 1, message: "bad name" },
+        Diagnostic { range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 1, character: 2 } }, severity: 2, message: "meh" }
+    ]
+    let area = batatui.rect(0, 0, 20, 2)
+    let f = batatui.Terminal {}.frame(area)
+    let st = ViewState.new()
+    f.render_stateful_widget(v, area, mut st)
+    // gutter 4: "bad" alle celle x=8,9,10 della riga 0
+    for x in [8u64, 9u64, 10u64] {
+        let cell = f.buffer.cells[f.buffer.index(x, 0)]
+        assert (cell.style.add & batatui.UNDERLINED) != 0u64
+        assert cell.style.underline == theme.red()
+    }
+    assert (f.buffer.cells[f.buffer.index(4 + 3, 0)].style.add & batatui.UNDERLINED) == 0u64
+    assert (f.buffer.cells[f.buffer.index(4 + 7, 0)].style.add & batatui.UNDERLINED) == 0u64
+    let warn = f.buffer.cells[f.buffer.index(4 + 0, 1)]
+    assert (warn.style.add & batatui.UNDERLINED) != 0u64
+    assert warn.style.underline == theme.amber()
+}
+
 test "inactive pane view draws no cursors" {
     let buf = Buffer.from_text(.Some("t.txt"), "abc\ndef")
     let v = BufferView.from_buffer(buf, .Normal)
