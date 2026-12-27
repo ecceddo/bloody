@@ -50,6 +50,9 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
   (`.md` / `.markdown`) has no `pkg/syntax` grammar, so it falls back to
   plain text with minimal heading emphasis: lines whose first non-space
   character is `#` render in accent red bold, all heading levels alike.
+- Insert: `Tab` / `Shift-Tab` indent and dedent by four columns; brackets
+  and quotes auto-close (type the closing character to skip over it,
+  Backspace between an empty pair deletes both).
 - Buffers: `H` / `L` for previous / next buffer.
 - Internal splits: `Ctrl-W s` (horizontal, stacked) and `Ctrl-W v`
   (vertical, side by side); `:q` (or `Ctrl-W c`) closes the focused
