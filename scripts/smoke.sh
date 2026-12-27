@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test BLOOD: headless frame + PTY interattivo (avvio, i, digitazione, :w, :q)
+# Smoke test bloody: headless frame + PTY interattivo (avvio, i, digitazione, :w, :q)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -1,4 +1,4 @@
-# BLOOD — a personal terminal editor in Blood
+# bloody
 
 A minimal modal editor (Normal / Insert / Visual / Visual-Block) on batatui.
 Single wine-on-black theme. See `AGENTS.md` for the contract and

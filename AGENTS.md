@@ -1,6 +1,6 @@
-# BLOOD (bloody) — Editor personale in Blood
+# bloody
 
-Editor terminale personale, scritto in Blood (anomalyco/blood), ispirato a
+Editor terminale scritto in Blood (anomalyco/blood), ispirato a
 https://github.com/codersauce/red ma ridotto alle sole funzioni usate davvero.
 Lingua: codice, commenti, messaggi UI, dashboard e docs del prodotto in inglese
 (`README.md` incluso). Questo file interno resta in italiano.

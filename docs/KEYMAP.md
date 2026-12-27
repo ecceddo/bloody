@@ -1,4 +1,4 @@
-# BLOOD — Keymap contract (v0.1)
+# bloody — keymap contract (v0.1)
 
 Everything declared here is implemented and tested (in `src/keymap_tests.blood`
 and/or `src/editor_tests.blood` / `src/main.blood` tests). The key registry

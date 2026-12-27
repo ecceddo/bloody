@@ -1,6 +1,6 @@
 namespace bloody
 
-// Dashboard di avvio: wordmark BLOOD, MRU recenti (max 10), azioni rapide, hint keymap.
+// Dashboard di avvio: wordmark bloody, MRU recenti (max 10), azioni rapide, hint keymap.
 
 pub const MRU_MAX: u64 = 10
 
