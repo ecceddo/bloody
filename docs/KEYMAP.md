@@ -46,8 +46,10 @@ Out of scope = not implemented, not documented.
 |---|---|
 | `Esc` | back to Normal (extra cursors collapse to the first) |
 | printable characters | insert text |
+| `(`, `[`, `{` | auto-close the pair, cursor between (quotes `"`/`'` too, only when the char before the cursor is not a word char) |
+| `)`, `]`, `}`, `"`, `'` | skip over the existing closing char instead of inserting a duplicate |
 | `Enter` | newline (at every cursor); ends the current undo step |
-| `Backspace` | delete backwards (at every cursor) |
+| `Backspace` | delete backwards (at every cursor); between an empty pair it deletes both characters |
 | arrows | move cursors |
 | bracketed paste | paste text at the cursor(s) |
 

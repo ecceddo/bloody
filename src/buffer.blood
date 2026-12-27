@@ -731,6 +731,74 @@ pub fn Buffer.insert_text(mut b: Buffer, s: str) {
     }
 }
 
+// Inserisce la coppia open+close a ogni cursore, cursore dopo `open`.
+pub fn Buffer.insert_pair(mut b: Buffer, open: str, close: str) {
+    if open.is_empty() || close.is_empty() { return }
+    dedupe_cursors(mut b)
+    let n = b.cursors.len()
+    for i in 0..n {
+        let raw = b.cursors[i]
+        let c = Buffer.clamp_cursor(b, raw)
+        let row = c.row
+        let line = b.lines[row].clone()
+        let col = core_min_u64(c.col, line.len())
+        let before = line[0..col].clone()
+        let after = line[col..line.len()].clone()
+        b.lines[row] = "${before}${open}${close}${after}"
+        b.cursors[i] = Cursor { row: row, col: col + open.len() }
+        let total = open.len() + close.len()
+        for j in 0..n {
+            if j != i && b.cursors[j].row == row && b.cursors[j].col > col {
+                b.cursors[j].col = b.cursors[j].col + total
+            }
+        }
+        b.dirty = true
+    }
+}
+
+// Digita un carattere di chiusura: se il carattere successivo al cursore
+// e' gia' quello, lo salta invece di inserirlo; altrimenti lo inserisce.
+pub fn Buffer.type_close(mut b: Buffer, ch: str) {
+    if ch.is_empty() { return }
+    dedupe_cursors(mut b)
+    let cs = sort_cursors(b.cursors.clone())
+    let n = cs.len()
+    let kept: Vec<Cursor> = []
+    for step in 0..n {
+        let ci = n - 1 - step
+        let c = Buffer.clamp_cursor(b, cs[ci])
+        let row = c.row
+        let line = b.lines[row].clone()
+        let col = core_min_u64(c.col, line.len())
+        if col < line.len() && line.byte(col) == ch.byte(0) {
+            kept.push(Cursor { row: row, col: std.text.next_grapheme(line, col) })
+        } else {
+            let before = line[0..col].clone()
+            let after = line[col..line.len()].clone()
+            b.lines[row] = "${before}${ch}${after}"
+            let delta = ch.len()
+            for j in 0..kept.len() {
+                let q = kept[j]
+                if q.row == row && q.col >= col {
+                    kept[j] = Cursor { row: q.row, col: q.col + delta }
+                }
+            }
+            kept.push(Cursor { row: row, col: col + delta })
+            b.dirty = true
+        }
+    }
+    b.cursors = sort_cursors(kept)
+}
+
+priv fn matching_close(open: u8) -> u8 {
+    if open == 40u8 { return 41u8 }
+    if open == 91u8 { return 93u8 }
+    if open == 123u8 { return 125u8 }
+    if open == 34u8 { return 34u8 }
+    if open == 39u8 { return 39u8 }
+    0u8
+}
+
 pub fn Buffer.insert_newline(mut b: Buffer) {
     let cs = sort_cursors(b.cursors.clone())
     let n = cs.len()
@@ -779,18 +847,38 @@ pub fn Buffer.backspace(mut b: Buffer) {
         if col > 0 {
             let line = b.lines[row].clone()
             let pv = prev_char(line, col)
-            let before = line[0..pv].clone()
-            let after = line[col..line.len()].clone()
-            b.lines[row] = "${before}${after}"
-            let delta = col - pv
-            for j in 0..kept.len() {
-                let q = kept[j]
-                if q.row == row && q.col >= col {
-                    kept[j] = Cursor { row: q.row, col: q.col - delta }
+            let pair_close: u8 = matching_close(line.byte(pv))
+            if pair_close != 0u8 && col < line.len() && line.byte(col) == pair_close {
+                // Cursore tra una coppia vuota: cancella entrambi i caratteri.
+                let nx = next_char(line, col)
+                let before = line[0..pv].clone()
+                let after = line[nx..line.len()].clone()
+                b.lines[row] = "${before}${after}"
+                let delta = (col - pv) + (nx - col)
+                for j in 0..kept.len() {
+                    let q = kept[j]
+                    if q.row == row && q.col >= col + delta {
+                        kept[j] = Cursor { row: q.row, col: q.col - delta }
+                    } else if q.row == row && q.col >= col {
+                        kept[j] = Cursor { row: q.row, col: pv }
+                    }
                 }
+                kept.push(Cursor { row: row, col: pv })
+                b.dirty = true
+            } else {
+                let before = line[0..pv].clone()
+                let after = line[col..line.len()].clone()
+                b.lines[row] = "${before}${after}"
+                let delta = col - pv
+                for j in 0..kept.len() {
+                    let q = kept[j]
+                    if q.row == row && q.col >= col {
+                        kept[j] = Cursor { row: q.row, col: q.col - delta }
+                    }
+                }
+                kept.push(Cursor { row: row, col: pv })
+                b.dirty = true
             }
-            kept.push(Cursor { row: row, col: pv })
-            b.dirty = true
         } else if row > 0 {
             let prev = b.lines[row - 1].clone()
             let cur = b.lines[row].clone()

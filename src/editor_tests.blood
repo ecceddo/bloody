@@ -69,6 +69,46 @@ test "core editor motions clear transient messages" {
     assert e.message == "yank: internal"
 }
 
+test "insert auto-closes brackets and quotes with skip-over and pair backspace" {
+    let e = Editor.from_text(.None, "")
+    feed(mut e, "i")
+    feed(mut e, "(")
+    assert e.buffer.lines[0] == "()"
+    assert e.buffer.cursors[0].col == 1u64
+    feed(mut e, "x")
+    assert e.buffer.lines[0] == "(x)"
+    feed(mut e, ")")
+    assert e.buffer.lines[0] == "(x)"
+    assert e.buffer.cursors[0].col == 3u64
+    feed(mut e, "[")
+    assert e.buffer.lines[0] == "(x)[]"
+    Editor.handle(mut e, "\x7f")
+    assert e.buffer.lines[0] == "(x)"
+    assert e.buffer.cursors[0].col == 3u64
+    feed(mut e, "\"")
+    assert e.buffer.lines[0] == "(x)\"\""
+    feed(mut e, "a")
+    feed(mut e, "\"")
+    assert e.buffer.lines[0] == "(x)\"a\""
+    assert e.buffer.cursors[0].col == 6u64
+
+    let w = Editor.from_text(.None, "don")
+    w.buffer.cursors[0].col = 3
+    feed(mut w, "i")
+    feed(mut w, "'")
+    assert w.buffer.lines[0] == "don'"
+    assert w.buffer.cursors[0].col == 4u64
+
+    let m = Editor.from_text(.None, "a\nb")
+    Editor.handle(mut m, "\x0e")
+    feed(mut m, "i")
+    feed(mut m, "{")
+    assert m.buffer.lines[0] == "{}a"
+    assert m.buffer.lines[1] == "{}b"
+    assert m.buffer.cursors[0].col == 1u64
+    assert m.buffer.cursors[1].col == 1u64
+}
+
 test "core editor insert variants i a A I" {
     let e = Editor.from_text(.None, "abc")
     Editor.handle(mut e, "i")

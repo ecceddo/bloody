@@ -647,6 +647,42 @@ priv fn insert_backspace_changes(b: Buffer) -> bool {
     false
 }
 
+priv fn pair_close(key: str) -> str {
+    match key {
+        "(" => ")",
+        "[" => "]",
+        "{" => "}",
+        "\"" => "\"",
+        "'" => "'",
+        _ => ""
+    }
+}
+
+priv fn is_pair_closer(key: str) -> bool {
+    match key {
+        ")" | "]" | "}" => true,
+        _ => false
+    }
+}
+
+priv fn byte_at(b: Buffer, c: Cursor, col: u64) -> u8 {
+    if c.row >= b.lines.len() { return 0u8 }
+    let line = b.lines[c.row].clone()
+    if col >= line.len() { return 0u8 }
+    line.byte(col)
+}
+
+// Gli apici si chiudono in coppia solo con un carattere non-word prima del
+// cursore (inizio riga, spazio, operatore): "don'|" resta testo semplice.
+priv fn quote_autocloses(b: Buffer, c: Cursor) -> bool {
+    if c.col == 0 || c.row >= b.lines.len() { return true }
+    let line = b.lines[c.row].clone()
+    if c.col > line.len() { return true }
+    let prev = line.byte(c.col - 1u64)
+    let wordy = (prev >= 48u8 && prev <= 57u8) || (prev >= 65u8 && prev <= 90u8) || (prev >= 97u8 && prev <= 122u8) || prev == 95u8 || prev >= 128u8
+    !wordy
+}
+
 priv fn handle_insert(mut e: Editor, key: str) {
     if key == "\x1b" {
         Editor.settle_pending(mut e)
@@ -685,7 +721,20 @@ priv fn handle_insert(mut e: Editor, key: str) {
     if key == "\x1b[B" { Buffer.apply_motion(mut e.buffer, .Down); return }
     if key.len() == 1 && key.byte(0) >= 32 {
         Editor.mark_insert_edit(mut e)
-        Buffer.insert_text(mut e.buffer, key.clone())
+        let close = pair_close(key.clone())
+        let primary = Buffer.primary_cursor(e.buffer)
+        let next_b = byte_at(e.buffer, primary, primary.col)
+        let quote_ok = (key != "\"" && key != "'") || quote_autocloses(e.buffer, primary)
+        if !close.is_empty() && next_b == key.byte(0) {
+            // Apice identico gia' presente: salta oltre invece di duplicarlo.
+            Buffer.type_close(mut e.buffer, key.clone())
+        } else if !close.is_empty() && quote_ok {
+            Buffer.insert_pair(mut e.buffer, key.clone(), close)
+        } else if is_pair_closer(key.clone()) {
+            Buffer.type_close(mut e.buffer, key.clone())
+        } else {
+            Buffer.insert_text(mut e.buffer, key.clone())
+        }
     }
 }
 
