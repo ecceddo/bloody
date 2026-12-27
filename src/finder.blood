@@ -3,9 +3,7 @@ namespace bloody
 // Fuzzy finder: walk con .gitignore (pkg/walk) + ranking fuzzy (pkg/fuzzy),
 // piu' helper puri per picker e lista buffer/MRU.
 
-// Percorsi relativi a `root` che matchano `query`, ordinati dal migliore al peggiore.
-// Rispetta .gitignore/.ignore/.rgignore tramite walk.Options default.
-pub fn search(root: str, query: str) -> Vec<str> needs { std.sys.Fs } {
+priv fn collect_paths(root: str, include_dirs: bool) -> Vec<str> needs { std.sys.Fs } {
     let roots: Vec<str> = [root.clone()]
     let opts: walk.Options = walk.Options.new(roots)
     let w: walk.Walk = walk.Walk.new(opts)
@@ -13,12 +11,52 @@ pub fn search(root: str, query: str) -> Vec<str> needs { std.sys.Fs } {
     loop {
         match walk.Walk.next(mut w) {
             .Some(e) => {
-                if e.kind is .File { paths.push(e.rel.clone()) }
+                if e.kind is .File {
+                    paths.push(e.rel.clone())
+                } else if include_dirs && e.kind is .Dir && !e.rel.is_empty() {
+                    paths.push("${e.rel}/")
+                }
             }
             .None => break
         }
     }
-    rank_paths(paths, query)
+    paths
+}
+
+// Percorsi relativi a `root` che matchano `query`, ordinati dal migliore al peggiore.
+// Rispetta .gitignore/.ignore/.rgignore tramite walk.Options default.
+pub fn search(root: str, query: str) -> Vec<str> needs { std.sys.Fs } {
+    rank_paths(collect_paths(root, false), query)
+}
+
+// Come `search`, ma include anche le directory (con "/" finale) da poter
+// navigare entrandoci con Enter nel picker.
+pub fn search_entries(root: str, query: str) -> Vec<str> needs { std.sys.Fs } {
+    rank_paths(collect_paths(root, true), query)
+}
+
+// Radice del picker senza slash finale ("/" resta "/").
+pub fn normalize_picker_root(root: str) -> str {
+    let r = root.clone()
+    while r.len() > 1u64 && r.ends_with("/") {
+        r = r[0..r.len() - 1u64].clone()
+    }
+    r
+}
+
+// Padre della radice del picker: per i percorsi assoluti il parent
+// lessicale, per quelli relativi si accumula "/.." ("."/".." non hanno
+// un parent lessicale utile), a "/" si resta fermi.
+pub fn picker_parent(root: str) -> str {
+    let r = normalize_picker_root(root)
+    if r == "/" { return "/".clone() }
+    if r.starts_with("/") {
+        let p: str = try { std.path.parent(r.clone())? } catch { _ => "/".clone() }
+        if p.is_empty() { return "/".clone() }
+        return p
+    }
+    if r == "." || r.is_empty() { return "..".clone() }
+    "${r}/.."
 }
 
 // Filtra e ordina una lista di buffer (o percorsi MRU) con la stessa query fuzzy.

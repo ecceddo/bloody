@@ -66,7 +66,9 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
   pointer (vertically, or horizontally with a horizontal wheel / Shift+wheel),
   dragging a divider resizes the split.
 - Fuzzy finder `f` in Normal and on the dashboard (walk respects `.gitignore`
-  + `pkg/fuzzy`). `/` in Normal/Visual is in-file regex search instead:
+  + `pkg/fuzzy`). Passing a directory (`./bloody .`, `./bloody ../..`) opens
+  the finder rooted there instead; Enter on a folder descends into it and
+  `..` goes to the parent. `/` in Normal/Visual is in-file regex search instead:
   live incsearch updates all highlights in every pane and previews the next
   match on each typed character; `Enter` commits the pattern, `Esc` cancels
   and restores the cursor, pattern and highlight, `n`/`N` repeat and wrap.

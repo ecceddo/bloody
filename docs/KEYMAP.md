@@ -137,5 +137,5 @@ If cached buffers have unsaved changes, the dashboard shows a persistent line:
 | `Backspace` | edit query |
 | `↓` / `Ctrl-N` | next result |
 | `↑` | previous result |
-| `Enter` | open selected |
+| `Enter` | open selected file; descend into selected folder (`..` goes to the parent folder) |
 | `Esc` | close picker |

@@ -36,6 +36,7 @@ pub struct App {
     pub diag_warnings: u64 = 0
     pub diags: Vec<Diagnostic> = []
     pub body_area: batatui.Rect = batatui.Rect {}
+    pub picker_root: str = "."
     pub name_input: str = ""
     pub search_input: str = ""
     pub search_origin: Cursor = Cursor { row: 0, col: 0 }
@@ -383,6 +384,23 @@ pub fn App.open(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
     app.editor.message = ""
 }
 
+priv fn path_is_dir(path: str) -> bool needs { std.sys.Fs } {
+    let listed: bool = try { let _ = std.sys.Fs.list(path.clone())?; true } catch { _ => false }
+    listed
+}
+
+// Argomento cartella (".", "..", "../../", percorso assoluto): apre il
+// finder con quella radice invece di provare ad aprire una directory
+// come file. I file si aprono come sempre.
+pub fn App.open_path_or_picker(mut app: App, path: str) needs { std.sys.Env, std.sys.Fs } {
+    if path_is_dir(path.clone()) {
+        app.picker_root = normalize_picker_root(path)
+        App.open_picker(mut app)
+    } else {
+        App.open(mut app, path)
+    }
+}
+
 pub fn App.new_file(mut app: App) {
     save_active_history(mut app)
     App.flush_current(mut app)
@@ -549,7 +567,13 @@ pub fn App.save_file(mut app: App) needs { std.sys.Fs } {
 }
 
 pub fn App.refresh_picker(mut app: App) needs { std.sys.Fs } {
-    app.results = search(".", app.query)
+    let hits: Vec<str> = search_entries(app.picker_root.clone(), app.query.clone())
+    if app.query.is_empty() && app.picker_root != "/" {
+        app.results = [".."]
+        for h in hits { app.results.push(h.clone()) }
+    } else {
+        app.results = hits
+    }
     app.pick_index = 0
 }
 
@@ -797,8 +821,20 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
         }
         if key == "\r" || key == "\n" {
             if app.results.len() > 0 {
-                let path = app.results[app.pick_index].clone()
-                App.open(mut app, path)
+                let entry = app.results[app.pick_index].clone()
+                if entry == ".." {
+                    app.picker_root = picker_parent(app.picker_root.clone())
+                    app.query = ""
+                    App.refresh_picker(mut app)
+                } else if entry.ends_with("/") {
+                    let dir = entry[0..entry.len() - 1u64].clone()
+                    app.picker_root = normalize_picker_root(std.path.join(app.picker_root.clone(), dir))
+                    app.query = ""
+                    App.refresh_picker(mut app)
+                } else {
+                    let path = std.path.join(app.picker_root.clone(), entry)
+                    App.open(mut app, path)
+                }
             }
             return
         }
@@ -1292,7 +1328,7 @@ priv fn draw_picker(mut frame: batatui.Frame, app: App, body: batatui.Rect) {
     frame.buffer.paint(box_area, theme.base())
     let count = "${app.results.len()} files"
     let block = batatui.Block {
-        title: " Files "
+        title: " Files (${app.picker_root}) "
         bottom_titles: [batatui.rich([batatui.span(" $count ", theme.muted())])]
         kind: .Rounded
         border_style: theme.border()
@@ -1516,7 +1552,7 @@ pub fn print_frame(cols: u64, rows: u64) needs { std.sys.Env, std.sys.Fs, std.sy
 
 pub fn print_frame_with(cols: u64, rows: u64, path: Option<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let app = App.new()
-    if path is .Some(p) { App.open(mut app, p) }
+    if path is .Some(p) { App.open_path_or_picker(mut app, p) }
     let area = batatui.rect(0, 0, cols, rows)
     let f = batatui.Terminal {}.frame(area)
     draw_app(mut f, mut app)
@@ -1544,7 +1580,7 @@ pub fn main() needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError } {
         return
     }
     let app = App.new()
-    if file is .Some(path) { App.open(mut app, path) }
+    if file is .Some(path) { App.open_path_or_picker(mut app, path) }
     run_terminal(mut app)?
 }
 
@@ -1651,6 +1687,43 @@ test "draw_app integrates buffer view and statusline" {
     assert plain.contains("x.txt")
     assert plain.contains("Ln 2, Col 1")
     assert plain.contains("LSP off")
+}
+
+test "directory argument opens picker rooted there and navigates folders" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    provide { std.sys.Env.Test, std.sys.SystemFs, std.sys.Stdio.Capture, std.sys.Process.Test, std.os.Libc } {
+        App.open_path_or_picker(mut app, ".")
+        assert app.editor.overlay is .Picker
+        assert app.picker_root == "."
+        assert app.results[0u64] == ".."
+        assert app.results.contains("src/")
+        assert app.results.contains("src/main.blood")
+
+        for i in 0..app.results.len() {
+            if app.results[i] == "src/" { app.pick_index = i }
+        }
+        App.handle_key(mut app, "\r")
+        assert app.editor.overlay is .Picker
+        assert app.picker_root == "./src"
+        assert app.results.contains("main.blood")
+
+        app.pick_index = 0
+        App.handle_key(mut app, "\r")
+        assert app.editor.overlay is .Picker
+        assert app.results.contains("src/main.blood")
+
+        for i in 0..app.results.len() {
+            if app.results[i] == "src/main.blood" { app.pick_index = i }
+        }
+        App.handle_key(mut app, "\r")
+        assert app.editor.overlay is .None
+        assert app.editor.buffer.name().ends_with("src/main.blood")
+        assert !Buffer.text(app.editor.buffer).is_empty()
+    }
 }
 
 test "picker window scrolls and keeps rows visible" {

@@ -33,6 +33,27 @@ test "finder search respects gitignore and ranks best match first" {
     }
 }
 
+test "finder search_entries includes directories and picker_parent navigates" {
+    provide { std.sys.MemFs } {
+        let root: str = "/finder-entries-root"
+        finder_fixture(root)?
+        let all: Vec<str> = search_entries(root, "")
+        assert all.contains("src/")
+        assert all.contains("docs/")
+        assert all.contains("src/main.blood")
+        assert !all.contains("debug.log")
+    }
+    assert picker_parent(".") == ".."
+    assert picker_parent("..") == "../.."
+    assert picker_parent("../..") == "../../.."
+    assert picker_parent("src") == "src/.."
+    assert picker_parent("/tmp/proj") == "/tmp"
+    assert picker_parent("/") == "/"
+    assert normalize_picker_root("src/") == "src"
+    assert normalize_picker_root("/") == "/"
+    assert normalize_picker_root("../../") == "../.."
+}
+
 test "finder picker_move wraps in both directions and handles empty lists" {
     assert picker_move(0u64, 1i64, 3u64) == 1u64
     assert picker_move(2u64, 1i64, 3u64) == 0u64
