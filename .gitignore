@@ -22,5 +22,6 @@ dist/
 .vscode/
 
 # Local state / temp
+/.local/
 /tmp/
 *.log
