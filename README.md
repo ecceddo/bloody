@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 194 unit tests
+blood test                # 196 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -46,6 +46,10 @@ Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:q
 - Wide graphemes (CJK, emoji) are measured in terminal cells, so cursors,
   selections, search highlights, horizontal scroll and mouse clicks stay
   aligned on lines with double-width characters.
+- Syntax highlighting via `pkg/syntax` for supported languages. Markdown
+  (`.md` / `.markdown`) has no `pkg/syntax` grammar, so it falls back to
+  plain text with minimal heading emphasis: lines whose first non-space
+  character is `#` render in accent red bold, all heading levels alike.
 - Buffers: `H` / `L` for previous / next buffer.
 - Internal splits: `Ctrl-W s` (horizontal, stacked) and `Ctrl-W v`
   (vertical, side by side); `:q` (or `Ctrl-W c`) closes the focused

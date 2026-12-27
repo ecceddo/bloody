@@ -2,7 +2,8 @@ namespace bloody
 
 // Highlighting: fast path `pkg/syntax` mappato sul tema unico Blood.
 // Nessun colore letterale qui: ogni tonalita' compone i colori di `bloody.theme`.
-// Markdown non e' supportato da pkg/syntax: fallback plain (vedi docs/SPIKES.md).
+// Markdown non e' supportato da pkg/syntax: fallback plain con enfasi minima
+// sulle heading, cablato via highlight_document_lines (vedi docs/SPIKES.md).
 
 // Nome linguaggio (estensione) ricavato dal percorso; stringa vuota se assente.
 pub fn language_name(path: str) -> str {

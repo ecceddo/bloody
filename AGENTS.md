@@ -317,7 +317,7 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 
 ## 6. Verifica (gate, in quest'ordine)
 
-- Inner loop: `blood test` (194 test al momento di questo aggiornamento; il
+- Inner loop: `blood test` (196 test al momento di questo aggiornamento; il
   numero cambia, conta che siano tutti verdi e che i nuovi contratti abbiano test).
 - Typecheck del package: `blood check bloody` (il `blood check` globale fallisce
   per un bug upstream in batatui — errore nel pacchetto in `.blood/pkgs/`, non in
@@ -334,7 +334,8 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
    si rivaluta `pkg/tui` di Blood. Non si patcha batatui in silenzio.
 2. Tree-sitter: esistono/producibili grammatiche `.bstb` per Markdown e Blood?
    Se no → fallback `pkg/syntax` (Markdown: plain + heading emphasis custom minima
-   in highlight.blood) e si registra ISSUES. Niente FFI C extra senza approvazione.
+   in highlight.blood, cablato in app via `highlight_document_lines` chiamato da
+   `highlight_buffer`) e si registra ISSUES. Niente FFI C extra senza approvazione.
 3. LSP: framing stdio verso `blood lsp` e marksman funziona con `pkg/jsonrpc`?
    Se no → editor utilizzabile con LSP off, status line lo dichiara. Non inventare server.
 
