@@ -109,6 +109,34 @@ test "insert auto-closes brackets and quotes with skip-over and pair backspace" 
     assert m.buffer.cursors[1].col == 1u64
 }
 
+test "insert tab indents to next multiple of four columns" {
+    let e = Editor.from_text(.None, "")
+    feed(mut e, "i")
+    Editor.handle(mut e, "\t")
+    assert e.buffer.lines[0] == "    "
+    assert e.buffer.cursors[0].col == 4u64
+    feed(mut e, "x")
+    Editor.handle(mut e, "\t")
+    assert e.buffer.lines[0] == "    x   "
+    assert e.buffer.cursors[0].col == 8u64
+
+    let m = Editor.from_text(.None, "ab")
+    m.buffer.cursors[0].col = 1
+    feed(mut m, "i")
+    Editor.handle(mut m, "\t")
+    assert m.buffer.lines[0] == "a   b"
+    assert m.buffer.cursors[0].col == 4u64
+
+    let mc = Editor.from_text(.None, "a\nbb")
+    Editor.handle(mut mc, "\x0e")
+    feed(mut mc, "i")
+    Editor.handle(mut mc, "\t")
+    assert mc.buffer.lines[0] == "    a"
+    assert mc.buffer.lines[1] == "    bb"
+    assert mc.buffer.cursors[0].col == 4u64
+    assert mc.buffer.cursors[1].col == 4u64
+}
+
 test "core editor insert variants i a A I" {
     let e = Editor.from_text(.None, "abc")
     Editor.handle(mut e, "i")

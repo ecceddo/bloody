@@ -715,6 +715,11 @@ priv fn handle_insert(mut e: Editor, key: str) {
         }
         return
     }
+    if key == "\t" {
+        Editor.mark_insert_edit(mut e)
+        Buffer.insert_tab(mut e.buffer, 4)
+        return
+    }
     if key == "\x1b[D" { Buffer.apply_motion(mut e.buffer, .Left); return }
     if key == "\x1b[C" { Buffer.apply_motion(mut e.buffer, .Right); return }
     if key == "\x1b[A" { Buffer.apply_motion(mut e.buffer, .Up); return }

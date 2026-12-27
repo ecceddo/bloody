@@ -799,6 +799,38 @@ priv fn matching_close(open: u8) -> u8 {
     0u8
 }
 
+// Tab in Insert: spazi fino alla prossima colonna multipla di `width`
+// (misurata in celle grapheme), calcolati per cursore.
+pub fn Buffer.insert_tab(mut b: Buffer, width: u64) {
+    if width == 0u64 { return }
+    dedupe_cursors(mut b)
+    let n = b.cursors.len()
+    for i in 0..n {
+        let raw = b.cursors[i]
+        let c = Buffer.clamp_cursor(b, raw)
+        let row = c.row
+        let line = b.lines[row].clone()
+        let col = core_min_u64(c.col, line.len())
+        let cells = grapheme_cell_col(line.clone(), col)
+        let missing = width - (cells % width)
+        let s = ""
+        while missing > 0u64 {
+            s.push(" ")
+            missing -= 1u64
+        }
+        let before = line[0..col].clone()
+        let after = line[col..line.len()].clone()
+        b.lines[row] = "${before}${s}${after}"
+        b.cursors[i] = Cursor { row: row, col: col + s.len() }
+        for j in 0..n {
+            if j != i && b.cursors[j].row == row && b.cursors[j].col > col {
+                b.cursors[j].col = b.cursors[j].col + s.len()
+            }
+        }
+        b.dirty = true
+    }
+}
+
 pub fn Buffer.insert_newline(mut b: Buffer) {
     let cs = sort_cursors(b.cursors.clone())
     let n = cs.len()

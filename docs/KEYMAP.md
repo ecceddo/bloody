@@ -46,6 +46,7 @@ Out of scope = not implemented, not documented.
 |---|---|
 | `Esc` | back to Normal (extra cursors collapse to the first) |
 | printable characters | insert text |
+| `Tab` | indent with spaces to the next multiple-of-4 column (at every cursor) |
 | `(`, `[`, `{` | auto-close the pair, cursor between (quotes `"`/`'` too, only when the char before the cursor is not a word char) |
 | `)`, `]`, `}`, `"`, `'` | skip over the existing closing char instead of inserting a duplicate |
 | `Enter` | newline (at every cursor); ends the current undo step |
