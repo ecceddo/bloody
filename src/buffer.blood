@@ -831,6 +831,68 @@ pub fn Buffer.insert_tab(mut b: Buffer, width: u64) {
     }
 }
 
+// Shift-Tab (dedent): rimuove gli spazi prima del cursore fino alla
+// colonna multipla di `width` precedente; un tab vero viene rimosso intero.
+pub fn Buffer.dedent(mut b: Buffer, width: u64) {
+    if width == 0u64 { return }
+    dedupe_cursors(mut b)
+    let cs = sort_cursors(b.cursors.clone())
+    let n = cs.len()
+    let kept: Vec<Cursor> = []
+    for step in 0..n {
+        let ci = n - 1 - step
+        let c = Buffer.clamp_cursor(b, cs[ci])
+        let row = c.row
+        let line = b.lines[row].clone()
+        let col = core_min_u64(c.col, line.len())
+        if col == 0u64 {
+            kept.push(Cursor { row: row, col: col })
+            continue
+        }
+        let cells = grapheme_cell_col(line.clone(), col)
+        let target = if cells == 0u64 { 0u64 } else { ((cells - 1u64) / width) * width }
+        let want = cells - target
+        let from = col
+        let removed = 0u64
+        while from > 0u64 && removed < want {
+            let p = prev_char(line, from)
+            let ch = line.byte(p)
+            if ch == 32u8 {
+                from = p
+                removed += 1u64
+            } else if ch == 9u8 && removed == 0u64 {
+                from = p
+                removed = want
+            } else {
+                break
+            }
+        }
+        if from == col {
+            kept.push(Cursor { row: row, col: col })
+            continue
+        }
+        let before = line[0..from].clone()
+        let after = line[col..line.len()].clone()
+        b.lines[row] = "${before}${after}"
+        let delta = col - from
+        for j in 0..kept.len() {
+            let q = kept[j]
+            if q.row == row && q.col >= col + delta {
+                kept[j] = Cursor { row: q.row, col: q.col - delta }
+            } else if q.row == row && q.col >= col {
+                kept[j] = Cursor { row: q.row, col: from }
+            }
+        }
+        kept.push(Cursor { row: row, col: from })
+        b.dirty = true
+    }
+    b.cursors = sort_cursors(kept)
+    for i in 0..b.cursors.len() {
+        let raw = b.cursors[i]
+        b.cursors[i] = Buffer.clamp_cursor(b, raw)
+    }
+}
+
 pub fn Buffer.insert_newline(mut b: Buffer) {
     let cs = sort_cursors(b.cursors.clone())
     let n = cs.len()

@@ -137,6 +137,41 @@ test "insert tab indents to next multiple of four columns" {
     assert mc.buffer.cursors[1].col == 4u64
 }
 
+test "insert shift-tab dedents to previous multiple of four" {
+    let e = Editor.from_text(.None, "        x")
+    e.buffer.cursors[0].col = 8
+    feed(mut e, "i")
+    Editor.handle(mut e, "\x1b[Z")
+    assert e.buffer.lines[0] == "    x"
+    assert e.buffer.cursors[0].col == 4u64
+    Editor.handle(mut e, "\x1b[Z")
+    assert e.buffer.lines[0] == "x"
+    assert e.buffer.cursors[0].col == 0u64
+    Editor.handle(mut e, "\x1b[Z")
+    assert e.buffer.lines[0] == "x"
+
+    let p = Editor.from_text(.None, "  x")
+    p.buffer.cursors[0].col = 2
+    feed(mut p, "i")
+    Editor.handle(mut p, "\x1b[Z")
+    assert p.buffer.lines[0] == "x"
+    assert p.buffer.cursors[0].col == 0u64
+
+    let n = Editor.from_text(.None, "ab")
+    n.buffer.cursors[0].col = 2
+    feed(mut n, "i")
+    Editor.handle(mut n, "\x1b[Z")
+    assert n.buffer.lines[0] == "ab"
+    assert n.buffer.cursors[0].col == 2u64
+
+    let mc = Editor.from_text(.None, "    a\n  b")
+    mc.buffer.cursors = [Cursor { row: 0, col: 4 }, Cursor { row: 1, col: 2 }]
+    feed(mut mc, "i")
+    Editor.handle(mut mc, "\x1b[Z")
+    assert mc.buffer.lines[0] == "a"
+    assert mc.buffer.lines[1] == "b"
+}
+
 test "core editor insert variants i a A I" {
     let e = Editor.from_text(.None, "abc")
     Editor.handle(mut e, "i")

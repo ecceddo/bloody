@@ -640,6 +640,18 @@ priv fn handle_normal(mut e: Editor, key: str) {
     }
 }
 
+priv fn insert_dedent_changes(b: Buffer) -> bool {
+    for c in b.cursors {
+        if c.col == 0u64 || c.row >= b.lines.len() { continue }
+        let line = b.lines[c.row].clone()
+        let col = if c.col > line.len() { line.len() } else { c.col }
+        if col == 0u64 { continue }
+        let prev = line.byte(col - 1u64)
+        if prev == 32u8 || prev == 9u8 { return true }
+    }
+    false
+}
+
 priv fn insert_backspace_changes(b: Buffer) -> bool {
     for c in b.cursors {
         if c.col > 0 || c.row > 0 { return true }
@@ -718,6 +730,13 @@ priv fn handle_insert(mut e: Editor, key: str) {
     if key == "\t" {
         Editor.mark_insert_edit(mut e)
         Buffer.insert_tab(mut e.buffer, 4)
+        return
+    }
+    if key == "\x1b[Z" {
+        if insert_dedent_changes(e.buffer) {
+            Editor.mark_insert_edit(mut e)
+            Buffer.dedent(mut e.buffer, 4)
+        }
         return
     }
     if key == "\x1b[D" { Buffer.apply_motion(mut e.buffer, .Left); return }
