@@ -10,11 +10,6 @@ Solo problemi e gap reali. Il comportamento che funziona sta in
   (esiste solo il builder `did_change_frame`, testato) e
   goto-definition è assente (nessuna richiesta/risposta definition
   nel loop).
-- **Markdown heading**: `is_markdown_path`, `highlight_markdown_line`
-  e `highlight_document_line` esistono e sono testate, ma
-  `highlight_buffer` in `main.blood` chiama ancora `highlight_lines`
-  diretto: in app il Markdown resta plain, senza enfasi heading.
-
 ## Upstream
 
 - **`blood check` / `blood lint` senza argomenti** falliscono per un

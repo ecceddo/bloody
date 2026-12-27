@@ -33,15 +33,15 @@ Conseguenze implementate in `src/highlight.blood`:
 - tutti i linguaggi supportati usano `pkg/syntax` (`lex_line` + stato cross-line);
 - Markdown (`is_markdown_path`) usa fallback plain con enfasi minima sulle
   heading (`highlight_markdown_line`: righe che iniziano con `#` in
-  `theme.accent()`, il resto `theme.base()`); helper testato, non ancora
-  chiamato da `highlight_buffer` in app (vedi sotto);
+  `theme.accent()`, il resto `theme.base()`), cablato in app via
+  `highlight_document_lines`, chiamato da `highlight_buffer` in
+  `src/main.blood` (testato, incluse le righe non-heading e lo stato
+  cross-line dei linguaggi `pkg/syntax`);
 - nessun FFI C extra e nessuna grammatica inventata.
 
-Stato attuale (vedi `ISSUES.md`): le grammatiche `.bstb` Markdown/Blood non
-sono disponibili al pin corrente; il fallback Markdown è implementato e
-testato in `src/highlight.blood`, ma `highlight_buffer` in `src/main.blood`
-chiama ancora `highlight_lines` diretto, quindi in app il Markdown resta plain
-senza enfasi heading.
+Stato attuale: le grammatiche `.bstb` Markdown/Blood non sono disponibili
+al pin corrente (vedi `ISSUES.md` per i problemi upstream aperti); il
+fallback Markdown è implementato, testato e cablato nel rendering.
 
 ## Spike 3 — framing stdio `Content-Length` verso `blood lsp`
 

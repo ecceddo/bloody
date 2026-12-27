@@ -1244,8 +1244,8 @@ priv fn count_digits(n: u64) -> u64 {
 priv fn highlight_buffer(b: Buffer) -> Vec<Vec<batatui.Span>> {
     match b.path {
         .Some(p) => {
-            let lexer = lexer_for_path(p)
-            highlight_lines(lexer, b.lines)
+            let lexer = lexer_for_path(p.clone())
+            highlight_document_lines(p, lexer, b.lines)
         }
         .None => {
             let out: Vec<Vec<batatui.Span>> = []

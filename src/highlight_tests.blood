@@ -92,3 +92,25 @@ test "highlight markdown heading uses minimal accent emphasis" {
     let body: Vec<batatui.Span> = highlight_document_line("docs/KEYMAP.md", mut lx2, "testo")
     assert body[0u64].style.fg == theme.fg()
 }
+
+test "highlight markdown document emphasises every heading line" {
+    let lx: syntax.Lexer = lexer_for_path("docs/README.md")
+    let lines: Vec<str> = ["# Titolo", "testo", "## Sotto"]
+    let all: Vec<Vec<batatui.Span>> = highlight_document_lines("docs/README.md", lx, lines)
+    assert all.len() == 3u64
+    assert concat_spans(all[0u64]) == "# Titolo"
+    assert all[0u64][0u64].style.fg == theme.red()
+    assert all[0u64][0u64].style.add == batatui.BOLD
+    assert all[1u64][0u64].style.fg == theme.fg()
+    assert all[2u64][0u64].content == "## Sotto"
+    assert all[2u64][0u64].style.fg == theme.red()
+    assert all[2u64][0u64].style.add == batatui.BOLD
+}
+
+test "highlight document keeps cross-line state for non-markdown paths" {
+    let lx: syntax.Lexer = lexer_for_path("x.c")
+    let lines: Vec<str> = ["/* inizio", "ancora commento"]
+    let all: Vec<Vec<batatui.Span>> = highlight_document_lines("x.c", lx, lines)
+    assert all.len() == 2u64
+    assert all[1u64][0u64].style.fg == theme.gray_dim()
+}
