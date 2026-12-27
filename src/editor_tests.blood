@@ -35,6 +35,23 @@ test "core editor normal motions hjkl wbe GG 0 dollar" {
     assert e.buffer.cursors[0].row == 0
 }
 
+test "core editor gd sets goto definition flag in normal mode" {
+    let e = Editor.from_text(.None, "hello\nworld")
+    feed(mut e, "gd")
+    assert e.goto_definition
+    assert e.pending == ""
+    assert e.last_cmd == "gd"
+    assert e.buffer.cursors[0].row == 0u64
+
+    let e2 = Editor.from_text(.None, "hello\nworld")
+    Editor.handle(mut e2, "G")
+    Editor.handle(mut e2, "g")
+    Editor.handle(mut e2, "g")
+    assert !e2.goto_definition
+    assert e2.buffer.cursors[0].row == 0u64
+    assert e2.last_cmd == "gg"
+}
+
 test "core editor insert variants i a A I" {
     let e = Editor.from_text(.None, "abc")
     Editor.handle(mut e, "i")

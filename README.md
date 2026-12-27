@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 196 unit tests
+blood test                # 202 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -120,10 +120,14 @@ blood=blood lsp
 md=marksman server
 ```
 
-The client sends `initialize` + `didOpen` on open, pumps server notifications
-in the UI loop, and shows `diagnostics: E/W | LSP: name` in the status line.
-Without config: `LSP: off`. Sending `didChange` and goto-definition are not
-wired yet (see `ISSUES.md`).
+The client sends `initialize` + `didOpen` on open, sends full-text
+`didChange` whenever the buffer text changes, pumps server messages in the
+UI loop (diagnostics counter in the status line, `null` replies to
+server→client requests), and `gd` in Normal jumps to the definition when
+the server offers it. Positions are converted between editor byte columns
+and LSP UTF-16 units. Without config: `LSP: off`. Sync is full-text only
+(no incremental edits, no `didSave`/`didClose`); `rootUri` is the file's
+parent directory.
 
 ## Clipboard
 

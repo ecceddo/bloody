@@ -1389,6 +1389,29 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
             if wrote == 0 { break }
             redraw = false
         }
+        if app.editor.goto_definition {
+            app.editor.goto_definition = false
+            let cur_gd = std.mem.take(mut lsp)
+            match cur_gd {
+                .Some(sess) => {
+                    let owned = sess
+                    let cursor = Buffer.primary_cursor(app.editor.buffer)
+                    let line_text = app.editor.buffer.lines[cursor.row].clone()
+                    let ch = utf16_col(line_text, cursor.col)
+                    if owned.goto_definition(cursor.row, ch) {
+                        app.editor.message = "definition requested"
+                    } else {
+                        app.editor.message = "E: goto-definition unavailable (LSP off or unsupported)"
+                    }
+                    let prev = std.mem.replace(mut lsp, .Some(move owned))
+                    match prev { .Some(x) => Session.stop(move x), .None => {} }
+                }
+                .None => {
+                    app.editor.message = "E: goto-definition unavailable (LSP off or unsupported)"
+                }
+            }
+            redraw = true
+        }
         let cur = std.mem.take(mut lsp)
         match cur {
             .Some(sess) => {
@@ -1397,6 +1420,31 @@ pub fn run_terminal(mut app: App) needs { std.sys.Tty, std.sys.Stdio, std.os.Lib
                 if owned.errors != app.diag_errors || owned.warnings != app.diag_warnings { redraw = true }
                 app.diag_errors = owned.errors
                 app.diag_warnings = owned.warnings
+                let text_now = Buffer.text(app.editor.buffer)
+                owned.change(text_now)
+                match owned.take_definition() {
+                    .Some(t) => {
+                        let target_path = uri_to_path(t.uri.clone())
+                        if target_path != app.editor.buffer.name() {
+                            App.open(mut app, target_path.clone())
+                        }
+                        if app.editor.buffer.name() == target_path {
+                            let row_count = app.editor.buffer.lines.len()
+                            if row_count > 0 {
+                                let row = if t.line >= row_count { row_count - 1u64 } else { t.line }
+                                let target_line = app.editor.buffer.lines[row].clone()
+                                let col = byte_col_for_utf16(target_line, t.character)
+                                Buffer.set_cursor(mut app.editor.buffer, row, col)
+                                App.sync_active_pane(mut app)
+                            }
+                            app.editor.message = "definition"
+                        } else {
+                            app.editor.message = "E: cannot open definition"
+                        }
+                        redraw = true
+                    }
+                    .None => {}
+                }
                 let prev = std.mem.replace(mut lsp, .Some(move owned))
                 match prev { .Some(x) => Session.stop(move x), .None => {} }
             }

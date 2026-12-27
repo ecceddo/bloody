@@ -89,12 +89,24 @@ funzioni di framing, costruzione messaggi (`initialize`, `didOpen`,
 testate, pronte per l'integrazione nell'editor.
 
 **Aggiornamento (stato successivo, verdetto spike invariato)**: la connessione
-processo/stdio è ora wired — `Session.start` in `src/lsp_session.blood`
-spawna il server e invia `initialize` (+ `didOpen` pendente), il loop UI in
-`src/main.blood` pompa la sessione a ogni giro (`Session.pump`, contatori
-diagnostici in status line), riavvia la sessione al cambio buffer e la ferma
-all'uscita. Restano non cablati: l'invio di `didChange` (esiste solo il
-builder `did_change_frame`, testato; il wrapper `Session.change` è stato
-rimosso come codice morto finché il loop non lo chiama — niente refresh
-diagnostici al salvataggio) e goto-definition (nessuna richiesta/risposta
-definition nel loop). Vedi `ISSUES.md`.
+processo/stdio è wired — `Session.start` in `src/lsp_session.blood` spawna il
+server e invia `initialize` (+ `didOpen` pendente finché la risposta non
+arriva), il loop UI in `src/main.blood` pompa la sessione a ogni giro
+(`Session.pump`, contatori diagnostici in status line), riavvia la sessione
+al cambio buffer e la ferma all'uscita con `shutdown`+`exit` (best effort,
+poi chiusura stdio).
+
+Sync e richieste, cablati e verificati contro `blood lsp` reale via PTY:
+`Session.change` invia `didChange` full-text con versione incrementale ogni
+volta che il testo del buffer cambia (niente traffico su motion pure);
+`pump` risponde `result: null` alle richieste server→client (id int/str
+preservato), legge `definitionProvider` dalla risposta a `initialize` e
+instrada le risposte `textDocument/definition` (Location, lista di
+Location, LocationLink) a `gd` in Normal (cursore primario, posizioni
+convertite byte↔UTF-16). Verifiche PTY: diagnosi `type_mismatch` 1E→0E
+dopo correzione nel buffer senza salvare/riaprire; `gd` sulla chiamata
+salta alla definizione (`Ln 1, Col 8`). Limiti noti: sync solo full-text
+(niente `didSave`/`didClose`), `rootUri` = directory del file (la
+discovery del server può fallire fuori da un progetto, es. senza
+`package.blood` per `blood lsp` — comportamento del server, non del
+client). Vedi `ISSUES.md` per i problemi upstream aperti.

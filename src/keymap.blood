@@ -16,7 +16,7 @@ pub enum Command {
     Search, SearchNext, SearchPrev
     Visual, VisualBlock
     SplitH, SplitV, ClosePane, OnlyPane
-    Cmdline
+    Cmdline, GotoDefinition
 }
 
 pub struct Binding {
@@ -48,6 +48,7 @@ pub fn bindings() -> Vec<Binding> {
         Binding { keys: "b", cmd: .WordBack, label: "previous word" }
         Binding { keys: "e", cmd: .WordEnd, label: "word end" }
         Binding { keys: "gg", cmd: .FileStart, label: "file start" }
+        Binding { keys: "gd", cmd: .GotoDefinition, label: "goto definition" }
         Binding { keys: "G", cmd: .FileEnd, label: "last line" }
         Binding { keys: "H", cmd: .BufferPrev, label: "previous buffer" }
         Binding { keys: "L", cmd: .BufferNext, label: "next buffer" }
@@ -117,4 +118,6 @@ test "keymap resolves declared keys" {
     assert command_for("\r") == .Select
     assert command_for("Z") == .Nothing
     assert label_for(.Quit) == "quit"
+    assert command_for_area("normal", "gd") == .GotoDefinition
+    assert label_for(.GotoDefinition) == "goto definition"
 }

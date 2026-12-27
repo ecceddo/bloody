@@ -21,6 +21,12 @@ pub struct Session {
     pub ready: bool
     pub pending_open: str = ""
     pub sent_ready: bool = false
+    pub sent_text: str = ""
+    pub has_definition: bool = false
+    pub awaiting_definition: bool = false
+    pub definition_id: i64 = 0
+    pub next_id: i64 = 100
+    pub pending_definition: Option<DefinitionTarget> = .None
 }
 
 pub fn config_path() -> str needs { std.sys.Env } {
@@ -72,6 +78,11 @@ pub fn path_to_uri(path: str) -> str {
     if path.starts_with("/") { "file://$path" } else { "file:///${path}" }
 }
 
+pub fn uri_to_path(uri: str) -> str {
+    if uri.starts_with("file://") { return uri[7..uri.len()].clone() }
+    uri.clone()
+}
+
 pub fn Session.start(name: str, move spec: ServerSpec, path: str, text: str) -> Option<Session> needs { std.sys.Process } {
     let uri = path_to_uri(path)
     let root = if path.starts_with("/") {
@@ -79,7 +90,7 @@ pub fn Session.start(name: str, move spec: ServerSpec, path: str, text: str) -> 
         path_to_uri(parent)
     } else { "file://." }
     let init = try { initialize_frame(1, root)? } catch { _ => return .None }
-    let opened = try { did_open_frame(uri.clone(), name.clone(), 1, text)? } catch { _ => return .None }
+    let opened = try { did_open_frame(uri.clone(), name.clone(), 1, text.clone())? } catch { _ => return .None }
     let cmd = std.sys.command(spec.program)
     cmd.args = spec.args
     let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())? } catch { _ => return .None }
@@ -103,6 +114,7 @@ pub fn Session.start(name: str, move spec: ServerSpec, path: str, text: str) -> 
         ready: true
         pending_open: opened
         sent_ready: false
+        sent_text: text.clone()
     })
 }
 
@@ -122,15 +134,38 @@ pub fn Session.pump(mut s: Session) needs { std.sys.Process } {
         match frame {
             .Some(f) => {
                 s.buf = s.buf[f.consumed..s.buf.len()].clone()
-                if !s.sent_ready {
-                    s.sent_ready = true
-                    let ready = try { initialized_frame()? } catch { _ => "" }
-                    let pend = s.pending_open.clone()
-                    s.pending_open = ""
-                    let payload = "${ready}${pend}"
-                    if !payload.is_empty() {
-                        let pb: Vec<u8> = std.bytes.of_str(payload)
-                        let _ = try { s.child.write_all(pb)?; 1u64 } catch { _ => 0u64 }
+                let init = parse_initialize(f.body.clone(), 1)
+                match init {
+                    .Some(has_def) => {
+                        s.has_definition = has_def
+                        if !s.sent_ready {
+                            s.sent_ready = true
+                            let ready = try { initialized_frame()? } catch { _ => "" }
+                            let pend = s.pending_open.clone()
+                            s.pending_open = ""
+                            let payload = "${ready}${pend}"
+                            if !payload.is_empty() {
+                                let pb: Vec<u8> = std.bytes.of_str(payload)
+                                let _ = try { s.child.write_all(pb)?; 1u64 } catch { _ => 0u64 }
+                            }
+                        }
+                    }
+                    .None => {}
+                }
+                match server_request_reply(f.body.clone()) {
+                    .Some(reply) => {
+                        let rb: Vec<u8> = std.bytes.of_str(reply)
+                        let _ = try { s.child.write_all(rb)?; 1u64 } catch { _ => 0u64 }
+                    }
+                    .None => {}
+                }
+                if s.awaiting_definition {
+                    match parse_definition(f.body.clone(), s.definition_id) {
+                        .Some(t) => {
+                            s.pending_definition = .Some(t)
+                            s.awaiting_definition = false
+                        }
+                        .None => {}
                     }
                 }
                 let maybe = parse_diagnostics(f.body)
@@ -148,10 +183,58 @@ pub fn Session.pump(mut s: Session) needs { std.sys.Process } {
     }
 }
 
+// Invia didChange (testo intero, versione incrementale) se il testo e'
+// cambiato dall'ultimo invio. Chiamabile a ogni giro di loop: le motion
+// senza modifiche non producono traffico. No-op prima di didOpen.
+pub fn Session.change(mut s: Session, text: str) needs { std.sys.Process } {
+    if !s.ready || !s.sent_ready { return }
+    if text == s.sent_text { return }
+    s.version += 1
+    let frame: str = try { did_change_frame(s.uri.clone(), s.version, text.clone())? } catch { _ => "" }
+    if frame.is_empty() { return }
+    let fb: Vec<u8> = std.bytes.of_str(frame)
+    let ok = try { s.child.write_all(fb)?; 1u64 } catch { _ => 0u64 }
+    if ok != 0 { s.sent_text = text.clone() }
+}
+
+// Invia textDocument/definition per (line, character UTF-16) se il server
+// ha dichiarato la capability. La risposta arriva nel pump e si ritrova
+// con take_definition. Ritorna false se non si puo' inviare la richiesta.
+pub fn Session.goto_definition(mut s: Session, line: u64, character: u64) -> bool needs { std.sys.Process } {
+    if !s.ready || !s.sent_ready || !s.has_definition { return false }
+    let id = s.next_id
+    s.next_id += 1
+    let frame: str = try { definition_frame(id, s.uri.clone(), line, character)? } catch { _ => "" }
+    if frame.is_empty() { return false }
+    let fb: Vec<u8> = std.bytes.of_str(frame)
+    let ok = try { s.child.write_all(fb)?; 1u64 } catch { _ => 0u64 }
+    if ok == 0 { return false }
+    s.definition_id = id
+    s.awaiting_definition = true
+    s.pending_definition = .None
+    true
+}
+
+pub fn Session.take_definition(mut s: Session) -> Option<DefinitionTarget> {
+    let r: Option<DefinitionTarget> = s.pending_definition.clone()
+    s.pending_definition = .None
+    r
+}
+
 pub fn Session.stop(move s: Session) needs { std.sys.Process } {
+    let shutdown: str = try { shutdown_frame(s.next_id)? } catch { _ => "" }
+    let exit: str = try { exit_frame()? } catch { _ => "" }
+    let payload = "${shutdown}${exit}"
+    if !payload.is_empty() {
+        let pb: Vec<u8> = std.bytes.of_str(payload)
+        let _ = try { s.child.write_all(pb)?; 1u64 } catch { _ => 0u64 }
+    }
     let _ = try { s.child.close()?; 1u64 } catch { _ => 0u64 }
 }
 
 test "uri helper" {
     assert path_to_uri("/tmp/a.blood") == "file:///tmp/a.blood"
+    assert uri_to_path("file:///tmp/a.blood") == "/tmp/a.blood"
+    assert uri_to_path("file://relative.blood") == "relative.blood"
+    assert uri_to_path("/tmp/plain.blood") == "/tmp/plain.blood"
 }

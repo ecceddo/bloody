@@ -3,14 +3,6 @@
 Solo problemi e gap reali. Il comportamento che funziona sta in
 `README.md` e `docs/KEYMAP.md`, non qui.
 
-## Gap dichiarati
-
-- **LSP**: `initialize`/`didOpen` cablati nel loop (spawn, pump,
-  contatore diagnostics), ma l'invio di `didChange` non è cablato
-  (esiste solo il builder `did_change_frame`, testato) e
-  goto-definition è assente (nessuna richiesta/risposta definition
-  nel loop).
-
 ## Upstream
 
 - **`blood check` / `blood lint` senza argomenti** falliscono per un

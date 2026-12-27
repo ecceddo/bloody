@@ -27,6 +27,7 @@ pub struct Editor {
     pub message: str
     pub has_file: bool
     pub pending: str
+    pub goto_definition: bool = false
     pub last_cmd: str = ""
     pub search: str = ""
     pub hlsearch: bool = true
@@ -473,6 +474,10 @@ priv fn handle_normal(mut e: Editor, key: str) {
             if key == "g" {
                 Buffer.apply_motion(mut e.buffer, .FileStart)
                 e.last_cmd = "gg"
+            }
+            if key == "d" {
+                e.goto_definition = true
+                e.last_cmd = "gd"
             }
             e.pending = ""
             return

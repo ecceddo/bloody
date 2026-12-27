@@ -317,7 +317,7 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 
 ## 6. Verifica (gate, in quest'ordine)
 
-- Inner loop: `blood test` (196 test al momento di questo aggiornamento; il
+- Inner loop: `blood test` (202 test al momento di questo aggiornamento; il
   numero cambia, conta che siano tutti verdi e che i nuovi contratti abbiano test).
 - Typecheck del package: `blood check bloody` (il `blood check` globale fallisce
   per un bug upstream in batatui — errore nel pacchetto in `.blood/pkgs/`, non in

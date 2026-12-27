@@ -103,6 +103,120 @@ test "lsp parse_diagnostics reads uri severity and message" {
     assert warnings == 1u64
 }
 
+priv fn safe_definition(id: i64, uri: str, line: u64, character: u64) -> str {
+    try { definition_frame(id, uri, line, character)? } catch { _ => "" }
+}
+
+priv fn safe_shutdown(id: i64) -> str {
+    try { shutdown_frame(id)? } catch { _ => "" }
+}
+
+priv fn safe_exit() -> str {
+    try { exit_frame()? } catch { _ => "" }
+}
+
+priv fn must_target(body: str, id: i64) -> DefinitionTarget {
+    match parse_definition(body, id) {
+        .Some(t) => t,
+        .None => DefinitionTarget { uri: "", line: 0u64, character: 0u64 },
+    }
+}
+
+test "lsp definition and shutdown frames carry method position and id" {
+    let frame: str = safe_definition(100i64, "file:///tmp/a.blood", 4u64, 9u64)
+    assert !frame.is_empty()
+    let body: str = must_decode(frame).body
+    assert body.contains("\"id\":100")
+    assert body.contains("\"method\":\"textDocument/definition\"")
+    assert body.contains("\"uri\":\"file:///tmp/a.blood\"")
+    assert body.contains("\"line\":4")
+    assert body.contains("\"character\":9")
+
+    let down: str = safe_shutdown(7i64)
+    let down_body: str = must_decode(down).body
+    assert down_body.contains("\"id\":7")
+    assert down_body.contains("\"method\":\"shutdown\"")
+
+    let exit_body: str = must_decode(safe_exit()).body
+    assert exit_body.contains("\"method\":\"exit\"")
+}
+
+test "lsp server_request_reply answers null and preserves id" {
+    let req = "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"workspace/configuration\",\"params\":{\"items\":[]}}"
+    let reply: Option<str> = server_request_reply(req)
+    assert reply.is_some()
+    let body: str = match reply { .Some(r) => must_decode(r).body, .None => "" }
+    assert body.contains("\"id\":42")
+    assert body.contains("\"result\":null")
+
+    let req_str = "{\"jsonrpc\":\"2.0\",\"id\":\"srv-1\",\"method\":\"client/registerCapability\",\"params\":{\"registrations\":[]}}"
+    let reply_str: Option<str> = server_request_reply(req_str)
+    let body_str: str = match reply_str { .Some(r) => must_decode(r).body, .None => "" }
+    assert body_str.contains("\"id\":\"srv-1\"")
+    assert body_str.contains("\"result\":null")
+
+    let note = "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":{\"message\":\"x\"}}"
+    assert server_request_reply(note).is_none()
+    let resp = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}"
+    assert server_request_reply(resp).is_none()
+    assert server_request_reply("not json").is_none()
+}
+
+test "lsp parse_initialize reads definition capability by id" {
+    let yes = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"definitionProvider\":true,\"hoverProvider\":true}}}"
+    assert parse_initialize(yes, 1) == .Some(true)
+    let opts = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"definitionProvider\":{\"workDoneProgress\":false}}}}"
+    assert parse_initialize(opts, 1) == .Some(true)
+    let no = "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"hoverProvider\":true}}}"
+    assert parse_initialize(no, 1) == .Some(false)
+    assert parse_initialize(yes, 2).is_none()
+    let note = "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":{}}"
+    assert parse_initialize(note, 1).is_none()
+}
+
+test "lsp parse_definition reads location array and locationlink" {
+    let single = "{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":{\"uri\":\"file:///tmp/a.blood\",\"range\":{\"start\":{\"line\":4,\"character\":9},\"end\":{\"line\":4,\"character\":12}}}}"
+    let t: DefinitionTarget = must_target(single, 100)
+    assert t.uri == "file:///tmp/a.blood"
+    assert t.line == 4u64
+    assert t.character == 9u64
+
+    let array = "{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":[{\"uri\":\"file:///tmp/b.blood\",\"range\":{\"start\":{\"line\":1,\"character\":2},\"end\":{\"line\":1,\"character\":5}}}]}"
+    let t2: DefinitionTarget = must_target(array, 100)
+    assert t2.uri == "file:///tmp/b.blood"
+    assert t2.line == 1u64
+
+    let link = "{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":[{\"targetUri\":\"file:///tmp/c.blood\",\"targetRange\":{\"start\":{\"line\":7,\"character\":0},\"end\":{\"line\":7,\"character\":3}},\"targetSelectionRange\":{\"start\":{\"line\":7,\"character\":1},\"end\":{\"line\":7,\"character\":3}}}]}"
+    let t3: DefinitionTarget = must_target(link, 100)
+    assert t3.uri == "file:///tmp/c.blood"
+    assert t3.line == 7u64
+    assert t3.character == 1u64
+
+    let null_body = "{\"jsonrpc\":\"2.0\",\"id\":100,\"result\":null}"
+    assert parse_definition(null_body, 100).is_none()
+    assert parse_definition(single, 101).is_none()
+    let err = "{\"jsonrpc\":\"2.0\",\"id\":100,\"error\":{\"code\":-32601,\"message\":\"no\"}}"
+    assert parse_definition(err, 100).is_none()
+}
+
+test "lsp utf16 columns convert both ways and clamp" {
+    let line = "aé中😀b"
+    assert utf16_col(line.clone(), 0u64) == 0u64
+    assert utf16_col(line.clone(), 1u64) == 1u64
+    assert utf16_col(line.clone(), 3u64) == 2u64
+    assert utf16_col(line.clone(), 6u64) == 3u64
+    assert utf16_col(line.clone(), 10u64) == 5u64
+    assert utf16_col(line.clone(), 11u64) == 6u64
+    assert utf16_col(line.clone(), 999u64) == 6u64
+    assert byte_col_for_utf16(line.clone(), 0u64) == 0u64
+    assert byte_col_for_utf16(line.clone(), 3u64) == 6u64
+    assert byte_col_for_utf16(line.clone(), 4u64) == 6u64
+    assert byte_col_for_utf16(line.clone(), 5u64) == 10u64
+    assert byte_col_for_utf16(line.clone(), 999u64) == 11u64
+    assert utf16_col("abc".clone(), 2u64) == 2u64
+    assert byte_col_for_utf16("abc".clone(), 2u64) == 2u64
+}
+
 test "lsp parse_diagnostics ignores other methods and invalid json" {
     let other = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"u\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}},\"severity\":1,\"message\":\"m\"}]}}"
     assert must_report(other).uri == "u"

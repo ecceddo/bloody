@@ -12,6 +12,7 @@ Out of scope = not implemented, not documented.
 | `h` `j` `k` `l` / arrows | left / down / up / right |
 | `w` `b` `e` | next word / previous word / word end |
 | `gg` | first line |
+| `gd` | goto definition (LSP, primary cursor; only when the server offers it) |
 | `G` | start of last line (column 0) |
 | `0` `$` | line start / line end |
 | `i` `a` `A` `I` `o` `O` | enter Insert (variants) |

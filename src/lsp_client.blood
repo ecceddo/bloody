@@ -162,6 +162,212 @@ pub fn initialized_frame() -> str fails { jsonrpc.Error } {
     encode_frame(body)
 }
 
+pub fn shutdown_frame(id: i64) -> str fails { jsonrpc.Error } {
+    let req: jsonrpc.Request = jsonrpc.Request.with_params_raw(jsonrpc.Id.int(id), "shutdown", "{}")?
+    let body: str = jsonrpc.encode_request(req)?
+    encode_frame(body)
+}
+
+pub fn exit_frame() -> str fails { jsonrpc.Error } {
+    let note: jsonrpc.Notification = jsonrpc.Notification.with_params_raw("exit", "{}")?
+    let body: str = jsonrpc.encode_notification(note)?
+    encode_frame(body)
+}
+
+pub fn definition_frame(id: i64, uri: str, line: u64, character: u64) -> str fails { jsonrpc.Error } {
+    let j_uri: str = std.json.encode<str>(uri)
+    let params: str = "{\"textDocument\":{\"uri\":${j_uri}},\"position\":{\"line\":${line},\"character\":${character}}}"
+    let req: jsonrpc.Request = jsonrpc.Request.with_params_raw(jsonrpc.Id.int(id), "textDocument/definition", move params)?
+    let body: str = jsonrpc.encode_request(req)?
+    encode_frame(body)
+}
+
+// --- risposte a richieste server -> client ---
+// Un server puo' inviare richieste al client (es. workspace/configuration):
+// senza risposta l'inizializzazione si pianta. Rispondiamo sempre result null.
+
+// Se `body` e' una Request del server, ritorna il frame di risposta ok-null
+// con lo stesso id (int o str preservato); altrimenti .None.
+pub fn server_request_reply(body: str) -> Option<str> {
+    let parsed: Option<jsonrpc.Message> = try {
+        .Some(jsonrpc.parse_message(body)?)
+    } catch {
+        jsonrpc.Error { .. } => .None,
+    }
+    let .Some(msg) = parsed else { return .None }
+    match msg {
+        .Request { request } => {
+            let encoded: Option<str> = try {
+                .Some(encode_frame(jsonrpc.encode_response(jsonrpc.Response.ok_null(request.id))?))
+            } catch {
+                jsonrpc.Error { .. } => .None,
+            }
+            encoded
+        }
+        _ => .None,
+    }
+}
+
+// --- parsing risposte initialize / definition ---
+
+priv fn parse_message_opt(body: str) -> Option<jsonrpc.Message> {
+    let parsed: Option<jsonrpc.Message> = try {
+        .Some(jsonrpc.parse_message(body)?)
+    } catch {
+        jsonrpc.Error { .. } => .None,
+    }
+    parsed
+}
+
+// Result raw di una Response con id intero atteso; .None se non e' una
+// Response, l'id non torna, o l'esito e' un errore.
+priv fn response_result_raw(body: str, id: i64) -> Option<str> {
+    let .Some(msg) = parse_message_opt(body) else { return .None }
+    match msg {
+        .Response { response } => {
+            if response.id != jsonrpc.Id.int(id) { return .None }
+            match response.outcome {
+                .Result { raw } => .Some(raw),
+                .Error { .. } => .None,
+            }
+        }
+        _ => .None,
+    }
+}
+
+// Capabilities dalla risposta a initialize (id atteso): .Some(true) se il
+// server offre textDocument/definition, .Some(false) se la risposta e'
+// valida ma non lo offre, .None se `body` non e' quella risposta.
+// definitionProvider puo' essere bool o oggetto DefinitionOptions.
+pub fn parse_initialize(body: str, id: i64) -> Option<bool> {
+    let .Some(raw) = response_result_raw(body, id) else { return .None }
+    if raw.contains("\"definitionProvider\":true") || raw.contains("\"definitionProvider\":{") || raw.contains("\"definitionProvider\": {") {
+        return .Some(true)
+    }
+    .Some(false)
+}
+
+@derive(std.Eq, std.Show)
+pub struct DefinitionTarget {
+    pub uri: str
+    pub line: u64
+    pub character: u64
+}
+
+@derive(std.Json, std.Eq, std.Show)
+priv struct DefinitionLocation {
+    uri: str,
+    range: Range
+}
+
+@derive(std.Json, std.Eq, std.Show)
+priv struct DefinitionSelectionLink {
+    targetUri: str,
+    targetSelectionRange: Range
+}
+
+@derive(std.Json, std.Eq, std.Show)
+priv struct DefinitionRangeLink {
+    targetUri: str,
+    targetRange: Range
+}
+
+priv fn target_of(uri: str, range: Range) -> DefinitionTarget {
+    DefinitionTarget { uri: uri.clone(), line: range.start.line, character: range.start.character }
+}
+
+// Target della risposta a textDocument/definition (id atteso): Location,
+// lista di Location, o lista di LocationLink (targetSelectionRange, poi
+// targetRange). .None su null, errore, id diverso o payload illeggibile.
+pub fn parse_definition(body: str, id: i64) -> Option<DefinitionTarget> {
+    let .Some(raw) = response_result_raw(body, id) else { return .None }
+    let one: Option<DefinitionLocation> = try {
+        .Some(std.json.decode<DefinitionLocation>(raw.clone())?)
+    } catch {
+        _ => .None,
+    }
+    match one {
+        .Some(l) => return .Some(target_of(l.uri, l.range)),
+        .None => {}
+    }
+    let many: Option<Vec<DefinitionLocation>> = try {
+        .Some(std.json.decode<Vec<DefinitionLocation>>(raw.clone())?)
+    } catch {
+        _ => .None,
+    }
+    match many {
+        .Some(v) => {
+            if !v.is_empty() {
+                return .Some(target_of(v[0u64].uri.clone(), v[0u64].range))
+            }
+        }
+        .None => {}
+    }
+    let links: Option<Vec<DefinitionSelectionLink>> = try {
+        .Some(std.json.decode<Vec<DefinitionSelectionLink>>(raw.clone())?)
+    } catch {
+        _ => .None,
+    }
+    match links {
+        .Some(v) => {
+            if !v.is_empty() {
+                return .Some(target_of(v[0u64].targetUri.clone(), v[0u64].targetSelectionRange))
+            }
+        }
+        .None => {}
+    }
+    let range_links: Option<Vec<DefinitionRangeLink>> = try {
+        .Some(std.json.decode<Vec<DefinitionRangeLink>>(raw)?)
+    } catch {
+        _ => .None,
+    }
+    match range_links {
+        .Some(v) => {
+            if !v.is_empty() {
+                return .Some(target_of(v[0u64].targetUri.clone(), v[0u64].targetRange))
+            }
+        }
+        .None => {}
+    }
+    .None
+}
+
+// --- colonne LSP (unita' UTF-16) <-> colonne byte dell'editor ---
+// LSP conta Position.character in code unit UTF-16: ASCII coincide con i
+// byte, i caratteri BMP contano 1, quelli oltre (emoji) contano 2.
+
+priv fn utf8_len(first: u8) -> u64 {
+    if first < 128u8 { return 1 }
+    if first < 224u8 { return 2 }
+    if first < 240u8 { return 3 }
+    4
+}
+
+pub fn utf16_col(line: str, byte_col: u64) -> u64 {
+    let target = line.floor_char_boundary(if byte_col > line.len() { line.len() } else { byte_col })
+    let units = 0u64
+    let col = 0u64
+    while col < target {
+        let n = utf8_len(line.byte(col))
+        if n >= 4u64 { units += 2 } else { units += 1 }
+        col += n
+    }
+    units
+}
+
+pub fn byte_col_for_utf16(line: str, want: u64) -> u64 {
+    let units = 0u64
+    let col = 0u64
+    while col < line.len() {
+        let n = utf8_len(line.byte(col))
+        let w = if n >= 4u64 { 2u64 } else { 1u64 }
+        if units + w > want { break }
+        units += w
+        col += n
+    }
+    if col > line.len() { line.len() } else { col }
+}
+
 // --- diagnostics ---
 
 // Interpreta un corpo JSON di notifica `textDocument/publishDiagnostics`.
