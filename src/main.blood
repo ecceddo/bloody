@@ -1076,15 +1076,17 @@ priv fn message_style(msg: str, fallback: batatui.Style) -> batatui.Style {
     if msg.starts_with("E:") { theme.accent() } else { fallback }
 }
 
-// Testo del diagnostic sotto il cursore primario ("" se nessuno): gli
-// errori severity 1 sono prefissati "E:" cosi' message_style li tinge.
+// Testo del diagnostic per il cursore primario ("" se nessuno): range
+// esatto se il cursore e' dentro un diagnostic, altrimenti il primo
+// errore della sua riga. Gli errori severity 1 sono prefissati "E:"
+// cosi' message_style li tinge.
 priv fn diagnostic_message(app: App) -> str {
     if app.diags.is_empty() || app.editor.buffer.lines.is_empty() { return "" }
     let cursor = Buffer.primary_cursor(app.editor.buffer)
     if cursor.row >= app.editor.buffer.lines.len() { return "" }
     let line = app.editor.buffer.lines[cursor.row].clone()
     let ch = utf16_col(line, cursor.col)
-    match diagnostic_at(app.diags.view_of(), cursor.row, ch) {
+    match diagnostic_for_cursor(app.diags.view_of(), cursor.row, ch) {
         .Some(d) => {
             if d.severity == 1u64 { "E: ${d.message}" } else { d.message.clone() }
         }
@@ -1791,6 +1793,8 @@ test "diagnostic message shows the error under the cursor" {
     app.editor.buffer.cursors[0].col = 5
     assert diagnostic_message(app) == "E: bad name"
     app.editor.buffer.cursors[0].col = 0
+    assert diagnostic_message(app) == "E: bad name"
+    app.diags = []
     assert diagnostic_message(app) == ""
 
     app.diags = [Diagnostic { range: Range { start: Position { line: 0, character: 4 }, end: Position { line: 0, character: 7 } }, severity: 2, message: "meh" }]

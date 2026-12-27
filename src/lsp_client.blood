@@ -436,6 +436,24 @@ pub fn diagnostic_at(diags: [Diagnostic], line_no: u64, character: u64) -> Optio
     .None
 }
 
+// Diagnostic da mostrare per il cursore in (line_no, character UTF-16):
+// prima il range che contiene il punto, altrimenti il primo errore
+// severity 1 sulla riga (o il primo diagnostic della riga).
+pub fn diagnostic_for_cursor(diags: [Diagnostic], line_no: u64, character: u64) -> Option<Diagnostic> {
+    match diagnostic_at(diags, line_no, character) {
+        .Some(d) => return .Some(d),
+        .None => {}
+    }
+    let fallback: Option<Diagnostic> = .None
+    for d in diags {
+        if d.range.start.line <= line_no && line_no <= d.range.end.line {
+            if d.severity == 1u64 { return .Some(d.clone()) }
+            if fallback.is_none() { fallback = .Some(d.clone()) }
+        }
+    }
+    fallback
+}
+
 // Contatori per la status line: (errori, warning).
 pub fn count_errors_warnings(diags: [Diagnostic]) -> (u64, u64) {
     let errors: u64 = 0u64

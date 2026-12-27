@@ -266,6 +266,22 @@ test "lsp diagnostic_at finds containing range end-exclusive" {
     assert diagnostic_at(point.view_of(), 2, 3).is_none()
 }
 
+test "lsp diagnostic_for_cursor prefers exact range then first error on line" {
+    let diags: Vec<Diagnostic> = [
+        mk_diag(1, 0, 1, 2, 1, "first error"),
+        mk_diag(1, 4, 1, 7, 2, "later warning")
+    ]
+    let exact: str = match diagnostic_for_cursor(diags.view_of(), 1, 5) { .Some(d) => d.message.clone(), .None => "" }
+    assert exact == "later warning"
+    let on_line: str = match diagnostic_for_cursor(diags.view_of(), 1, 3) { .Some(d) => d.message.clone(), .None => "" }
+    assert on_line == "first error"
+    assert diagnostic_for_cursor(diags.view_of(), 0, 5).is_none()
+
+    let warn_only: Vec<Diagnostic> = [mk_diag(3, 2, 3, 4, 2, "only warning")]
+    let w: str = match diagnostic_for_cursor(warn_only.view_of(), 3, 0) { .Some(d) => d.message.clone(), .None => "" }
+    assert w == "only warning"
+}
+
 test "lsp parse_diagnostics ignores other methods and invalid json" {
     let other = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"u\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}},\"severity\":1,\"message\":\"m\"}]}}"
     assert must_report(other).uri == "u"

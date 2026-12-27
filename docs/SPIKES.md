@@ -97,9 +97,10 @@ al cambio buffer e la ferma all'uscita con `shutdown`+`exit` (best effort,
 poi chiusura stdio). I diagnostic della sessione (filtrati per URI) sono
 conservati: la view li sottolinea nel buffer (rosso errori, ambra warning,
 underline classica batatui — niente curly) e il diagnostic sotto il cursore
-mostra il suo testo nella riga messaggi; i motion da tastiera e il click che
-piazza il cursore azzerano il messaggio transitorio (yank, written…) che
-altrimenti lo nasconderebbe.
+mostra il suo testo nella riga messaggi (range esatto del cursore, altrimenti
+primo errore della riga); i motion da tastiera e il click che piazza il
+cursore azzerano il messaggio transitorio (yank, written…) che altrimenti
+lo nasconderebbe.
 
 Sync e richieste, cablati e verificati contro `blood lsp` reale via PTY:
 `Session.change` invia `didChange` full-text con versione incrementale ogni
