@@ -4,7 +4,7 @@ A minimal modal editor (Normal / Insert / Visual / Visual-Block) on batatui.
 Single wine-on-black theme. See `AGENTS.md` for the contract and
 `docs/KEYMAP.md` for keys.
 
-![bloody demo](assets/BloodyVideoCompressed.mp4)
+https://github.com/user-attachments/assets/6ba99135-0fda-430f-96ed-bba2aaf2fac6
 
 ## Build and test
 
