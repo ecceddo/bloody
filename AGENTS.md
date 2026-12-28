@@ -182,6 +182,7 @@ Must-have:
   MRU recenti max 10 in XDG_STATE_HOME/blood/mru, niente session restore.
 - Cheatsheet `:cheatsheet` / `:cs` (incluso post-v0.1 per utilità): overlay
   read-only da cmdline (anche da dashboard) che elenca in forma minima shortcut
+  compattati per alias sulla stessa riga (`h / <Left>`)
   (`keymap.bindings()`, `cheat_lines` in `keymap.blood`) e comandi cmdline
   (`cheat_cmdline`, stessa fonte); movimento `j`/`k`/frecce/rotella verticale
   con riga corrente
@@ -325,7 +326,7 @@ il diff e taglia codice/astrazioni superflue (auto-deslop).
 
 ## 6. Verifica (gate, in quest'ordine)
 
-- Inner loop: `blood test` (211 test al momento di questo aggiornamento; il
+- Inner loop: `blood test` (215 test al momento di questo aggiornamento; il
   numero cambia, conta che siano tutti verdi e che i nuovi contratti abbiano test).
 - Typecheck del package: `blood check bloody` (il `blood check` globale fallisce
   per un bug upstream in batatui — errore nel pacchetto in `.blood/pkgs/`, non in

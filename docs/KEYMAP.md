@@ -95,7 +95,7 @@ cursors merge.
 | `:bd!` | force-delete buffer, discard changes |
 | `:bnext` `:bprev` | next / previous buffer |
 | `:nohlsearch` / `:noh` | turn search highlight off, keeping the pattern for `n`/`N` |
-| `:cheatsheet` / `:cs` | open the cheatsheet overlay (shortcut + cmdline list) |
+| `:cheatsheet` / `:cs` | open the cheatsheet overlay (shortcut + cmdline list; aliases compacted on one line, e.g. `h / <Left>`) |
 | `Esc` | cancel cmdline |
 
 ## Cheatsheet (overlay)

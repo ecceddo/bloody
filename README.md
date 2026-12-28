@@ -8,7 +8,7 @@ Single wine-on-black theme. See `AGENTS.md` for the contract and
 
 ```sh
 blood check bloody        # package typecheck/ownership (global `blood check` fails on an upstream batatui bug)
-blood test                # 211 unit tests
+blood test                # 215 unit tests
 blood build -o ./bloody
 ./scripts/smoke.sh        # check + test + build + headless frame + PTY smoke
 ```
@@ -23,7 +23,7 @@ blood build -o ./bloody
 
 Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:qa!`,
 `:bd`, `:bd!`, `:bnext`, `:bprev`, `:home` / `:h` (back to the dashboard),
-`:cheatsheet` / `:cs` (shortcut + cmdline list overlay, `j`/`k` scroll, `Esc` closes).
+`:cheatsheet` / `:cs` (compact shortcut + cmdline list overlay: `h / <Left>` style, wine current line, `j`/`k`/arrows/wheel move, `Esc` closes).
 
 - Quit guards: `:q` / `:qa` (and `q` on the dashboard) are blocked while unsaved
   changes exist — in the loaded buffer or in the buffer cache — with
