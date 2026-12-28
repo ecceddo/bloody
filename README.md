@@ -4,6 +4,8 @@ A minimal modal editor (Normal / Insert / Visual / Visual-Block) on batatui.
 Single wine-on-black theme. See `AGENTS.md` for the contract and
 `docs/KEYMAP.md` for keys.
 
+![bloody demo](assets/BloodyVideoCompressed.mp4)
+
 ## Build and test
 
 ```sh
@@ -157,3 +159,16 @@ editing, `view.blood` rendering, `layout.blood` splits, `finder.blood` fuzzy,
 `lsp_client.blood` + `lsp_session.blood` LSP, `statusline.blood`,
 `dashboard.blood`, `theme.blood`, `keymap.blood`.
 Details and gaps in `ISSUES.md`, spikes in `docs/SPIKES.md`.
+
+## Status
+
+Bloody is experimental and still a work in progress: some core features are
+not implemented yet and there are likely more bugs than the ones listed here.
+
+Known limitations:
+
+- Count prefixes are not implemented yet (`2j`, `3k`, `10w`, …): digits in
+  Normal/Visual are currently ignored (`0` still goes to the start of the
+  line), so with relative line numbers you cannot yet jump straight to the
+  line shown with `2j` / `2k`. This is expected to be fixed in the coming
+  days, but treat it as a known gap for now.
