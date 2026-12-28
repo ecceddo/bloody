@@ -22,7 +22,8 @@ blood build -o ./bloody
 ```
 
 Commands: `:e <path>`, `:w`, `:w <path>`, `:wq`, `:wq!`, `:q`, `:q!`, `:qa`, `:qa!`,
-`:bd`, `:bd!`, `:bnext`, `:bprev`, `:home` / `:h` (back to the dashboard).
+`:bd`, `:bd!`, `:bnext`, `:bprev`, `:home` / `:h` (back to the dashboard),
+`:cheatsheet` / `:cs` (shortcut + cmdline list overlay, `j`/`k` scroll, `Esc` closes).
 
 - Quit guards: `:q` / `:qa` (and `q` on the dashboard) are blocked while unsaved
   changes exist — in the loaded buffer or in the buffer cache — with

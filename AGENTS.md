@@ -180,6 +180,14 @@ Must-have:
   gli MRU selezionabili e centrati sotto l'heading (`j`/`k` ciclano
   menu+MRU, Enter apre; `n`, `f`, `q`),
   MRU recenti max 10 in XDG_STATE_HOME/blood/mru, niente session restore.
+- Cheatsheet `:cheatsheet` / `:cs` (incluso post-v0.1 per utilità): overlay
+  read-only da cmdline (anche da dashboard) che elenca in forma minima shortcut
+  (`keymap.bindings()`, `cheat_lines` in `keymap.blood`) e comandi cmdline
+  (`cheat_cmdline`, stessa fonte); movimento `j`/`k`/frecce/rotella verticale
+  con riga corrente
+  evidenziata in vino come nei file, intestazioni di sezione bold vino,
+  promemoria `Esc to exit cheatsheet` sul bordo inferiore; `Esc` chiude e torna
+  a editor/dashboard. Nessun tutorial, nessun'altra discovery UI.
 - Tema unico "Blood" — token in `theme.blood`, nessun colore magico fuori da lì:
   - vino principale `wine()` **#802e42** (128,46,66) — lo stesso RGB dell'ascii
     art in dashboard: banda statusline, riga corrente (tutta, sfondo compreso),
@@ -196,7 +204,7 @@ Must-have:
 
 Esplicitamente FUORI scope (richiederlo = BLOCKED, non implementare "tanto per sicurezza"):
 Helix mode, git integration, agenti AI nell'editor, plugin system, language pack/catalog,
-tutorial/command-discovery UI, versione desktop, crash recovery/session persistence
+versione desktop, crash recovery/session persistence
 (lo fa Zellij/tmux), rendering fancy del Markdown (tabelle/immagini/conceal),
 **split nativi del terminale (Ghostty/tmux/Zellij) e qualsiasi controllo del terminale
 ospitante**, cursori multicursore disegnati finti in Insert, qualsiasi complessità

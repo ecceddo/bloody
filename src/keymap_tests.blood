@@ -15,6 +15,29 @@ test "every declared keymap binding round-trips" {
     assert label_for(.ClearCursors) == "clear extra cursors"
 }
 
+test "cheatsheet lines cover keys and cmdline commands" {
+    assert key_label("\x17s") == "Ctrl-W s"
+    assert key_label("\x12") == "Ctrl-R"
+    assert key_label("\x1b[B") == "<Down>"
+    let lines = cheat_lines()
+    assert lines.contains("NORMAL")
+    assert lines.contains("CMDLINE")
+    assert lines.contains("h / <Left>  left")
+    assert lines.contains("j / <Down>  down")
+    assert !lines.contains("<Left>  left")
+    assert lines.contains("dd  delete line")
+    assert lines.contains("Ctrl-W s  split horizontal")
+    assert lines.contains(":e <path>  open file")
+    assert lines.contains(":cheatsheet / :cs  this list")
+    let cmds = cheat_cmdline()
+    assert cmds.len() >= 10
+    for c in cmds {
+        assert c.area == "cmdline"
+        assert c.keys.starts_with(":")
+        assert !c.label.is_empty()
+    }
+}
+
 test "keymap covers docs contract keys" {
     let keys: Vec<str> = []
     for b in bindings() { keys.push(b.keys.clone()) }

@@ -112,6 +112,86 @@ pub fn command_for_area(area: str, key: str) -> Command {
     .Nothing
 }
 
+// Human-readable key for the cheatsheet (ctrl chords, arrows, ^W prefix).
+pub fn key_label(keys: str) -> str {
+    if keys.len() == 2 && keys.byte(0) == 23 {
+        return "Ctrl-W ${keys[1..2]}"
+    }
+    match keys {
+        "\x1b[A" => "<Up>"
+        "\x1b[B" => "<Down>"
+        "\x1b[C" => "<Right>"
+        "\x1b[D" => "<Left>"
+        "\x12" => "Ctrl-R"
+        "\x16" => "Ctrl-V"
+        "\x0e" => "Ctrl-N"
+        "\x10" => "Ctrl-P"
+        "\x18" => "Ctrl-X"
+        "\r" => "Enter"
+        _ => keys.clone()
+    }
+}
+
+// Cmdline commands of the cheatsheet: single list, `:cs` is the alias of
+// `:cheatsheet` (dispatch in App.run_cmdline must match these).
+pub fn cheat_cmdline() -> Vec<Binding> {
+    [
+        Binding { keys: ":e <path>", cmd: .Nothing, label: "open file", area: "cmdline" }
+        Binding { keys: ":w", cmd: .Nothing, label: "save", area: "cmdline" }
+        Binding { keys: ":w <path>", cmd: .Nothing, label: "save as", area: "cmdline" }
+        Binding { keys: ":wq", cmd: .Nothing, label: "save + close pane / quit", area: "cmdline" }
+        Binding { keys: ":q", cmd: .Nothing, label: "close pane / quit (guarded)", area: "cmdline" }
+        Binding { keys: ":q! / :qa!", cmd: .Nothing, label: "force, discard changes", area: "cmdline" }
+        Binding { keys: ":qa", cmd: .Nothing, label: "quit app (guarded)", area: "cmdline" }
+        Binding { keys: ":bd / :bd!", cmd: .Nothing, label: "delete buffer (guarded / forced)", area: "cmdline" }
+        Binding { keys: ":bnext / :bprev", cmd: .Nothing, label: "next / previous buffer", area: "cmdline" }
+        Binding { keys: ":home / :h", cmd: .Nothing, label: "dashboard, buffers stay cached", area: "cmdline" }
+        Binding { keys: ":nohlsearch / :noh", cmd: .Nothing, label: "clear search highlight", area: "cmdline" }
+        Binding { keys: ":cheatsheet / :cs", cmd: .Nothing, label: "this list", area: "cmdline" }
+    ]
+}
+
+// One cheatsheet section: consecutive bindings with the same cmd+label are
+// compacted onto one line (`h / <Left>  left`).
+priv fn cheat_section(move out: Vec<str>, area: str) -> Vec<str> {
+    let bs: Vec<Binding> = []
+    for b in bindings() {
+        if b.area == area && !b.label.is_empty() {
+            bs.push(Binding { keys: b.keys.clone(), cmd: b.cmd, label: b.label.clone(), area: b.area.clone() })
+        }
+    }
+    let i = 0u64
+    while i < bs.len() {
+        let cmd = bs[i].cmd
+        let label = bs[i].label.clone()
+        let joined = key_label(bs[i].keys.clone())
+        let j = i + 1
+        while j < bs.len() && bs[j].cmd == cmd && bs[j].label == label {
+            joined = "${joined} / ${key_label(bs[j].keys.clone())}"
+            j += 1
+        }
+        out.push("${joined}  ${label}")
+        i = j
+    }
+    out
+}
+
+// Minimal cheatsheet lines: NORMAL keys, DASHBOARD keys, CMDLINE commands.
+pub fn cheat_lines() -> Vec<str> {
+    let out: Vec<str> = []
+    out.push("NORMAL")
+    let out = cheat_section(move out, "normal")
+    out.push("")
+    out.push("DASHBOARD")
+    let out = cheat_section(move out, "dashboard")
+    out.push("")
+    out.push("CMDLINE")
+    for b in cheat_cmdline() {
+        out.push("${b.keys}  ${b.label}")
+    }
+    out
+}
+
 test "keymap resolves declared keys" {
     assert command_for("q") == .Quit
     assert command_for("f") == .Finder

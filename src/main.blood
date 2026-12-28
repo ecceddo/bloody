@@ -44,6 +44,7 @@ pub struct App {
     pub search_saved_hl: bool = true
     pub next_key: u64 = 1
     pub mouse_drag: bool = false
+    pub cheat_cursor: u64 = 0
 }
 
 pub fn App.new() -> App needs { std.sys.Env, std.sys.Fs } {
@@ -228,7 +229,26 @@ priv fn clamp_cursor_col_window(mut b: Buffer, left: u64, text_w: u64) {
     }
 }
 
+pub fn App.cheat_move(mut app: App, delta: i64) {
+    let n = cheat_lines().len()
+    if n == 0 { return }
+    if delta > 0 {
+        let steps = delta.to_u64()
+        let max = n - 1
+        app.cheat_cursor = if app.cheat_cursor + steps > max { max } else { app.cheat_cursor + steps }
+    } else if delta < 0 {
+        let steps = (0 - delta).to_u64()
+        app.cheat_cursor = if app.cheat_cursor > steps { app.cheat_cursor - steps } else { 0 }
+    }
+}
+
 pub fn App.handle_mouse(mut app: App, button: u64, x: u64, y: u64, released: bool) {
+    if app.editor.overlay is .Cheatsheet {
+        if released { return }
+        if button == 64 { App.cheat_move(mut app, -3) }
+        else if button == 65 { App.cheat_move(mut app, 3) }
+        return
+    }
     if !(app.editor.overlay is .None) { return }
     let panes = app.layout.rects(app.body_area)
     if panes.is_empty() { return }
@@ -652,6 +672,12 @@ pub fn App.run_cmdline(mut app: App) needs { std.sys.Env, std.sys.Fs } {
     app.cmdline = ""
     app.editor.overlay = if app.editor.has_file { .None } else { .Dashboard }
     if App.handle_search_cmd(mut app, cmd.clone()) { return }
+    if cmd == "cheatsheet" || cmd == "cs" {
+        app.editor.overlay = .Cheatsheet
+        app.cheat_cursor = 0
+        app.editor.message = ""
+        return
+    }
     if cmd == "q" {
         App.pane_quit(mut app, false)
         return
@@ -809,6 +835,17 @@ pub fn App.handle_key(mut app: App, key: str) needs { std.sys.Env, std.sys.Fs, s
     if app.ctrl_w {
         app.ctrl_w = false
         App.handle_ctrl_w(mut app, key)
+        return
+    }
+    if app.editor.overlay is .Cheatsheet {
+        if key == "\x1b" {
+            app.editor.overlay = if app.editor.has_file { .None } else { .Dashboard }
+            app.editor.mode = .Normal
+        } else if key == "j" || key == "\x1b[B" {
+            App.cheat_move(mut app, 1)
+        } else if key == "k" || key == "\x1b[A" {
+            App.cheat_move(mut app, -1)
+        }
         return
     }
     if app.editor.overlay is .Picker {
@@ -1168,7 +1205,7 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     let body = rows[2]
     frame.buffer.paint(rows[1], theme.base())
     app.body_area = body
-    let bare = app.editor.overlay is .Picker || app.editor.overlay is .NamePrompt
+    let bare = app.editor.overlay is .Picker || app.editor.overlay is .NamePrompt || app.editor.overlay is .Cheatsheet
     if bare {
         frame.buffer.paint(rows[0], theme.base())
     } else {
@@ -1267,6 +1304,9 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
     if app.editor.overlay is .Picker {
         draw_picker(mut frame, app, body)
     }
+    if app.editor.overlay is .Cheatsheet {
+        draw_cheatsheet(mut frame, app, body)
+    }
 
     if rows[3].h > 0 {
         frame.buffer.paint(rows[3], theme.cmdline())
@@ -1276,7 +1316,7 @@ pub fn draw_app(mut frame: batatui.Frame, mut app: App) {
         } else if !app.editor.message.is_empty() {
             let st = message_style(app.editor.message.clone(), theme.cmdline())
             let _ = frame.buffer.write(rows[3], app.editor.message.clone(), st)
-        } else {
+        } else if !(app.editor.overlay is .Cheatsheet) {
             let dm = diagnostic_message(app)
             if !dm.is_empty() {
                 let st = message_style(dm.clone(), theme.cmdline())
@@ -1351,6 +1391,43 @@ priv fn draw_picker(mut frame: batatui.Frame, app: App, body: batatui.Rect) {
         let r = inner.row(1 + k)
         frame.buffer.paint(r, st)
         let _ = frame.buffer.write(r, " ${app.results[idx]}", st)
+    }
+}
+
+priv fn draw_cheatsheet(mut frame: batatui.Frame, app: App, body: batatui.Rect) {
+    let lines = cheat_lines()
+    let w = min_u(72, body.w)
+    let h = min_u(lines.len() + 2, body.h)
+    if w == 0 || h == 0 { return }
+    let box_area = batatui.rect(body.x + (body.w - w) / 2, body.y + (body.h - h) / 2, w, h)
+    frame.buffer.paint(box_area, theme.base())
+    let block = batatui.Block {
+        title: " Cheatsheet "
+        bottom_titles: [batatui.rich([batatui.span(" Esc to exit cheatsheet ", theme.muted())])]
+        kind: .Rounded
+        border_style: theme.border()
+        title_style: theme.accent()
+        style: theme.base()
+    }
+    frame.render_widget(block, box_area)
+    let inner = block.inner(box_area)
+    let max_start = if lines.len() > inner.h { lines.len() - inner.h } else { 0 }
+    let want = if inner.h == 0 || app.cheat_cursor < inner.h { 0 } else { app.cheat_cursor - inner.h + 1 }
+    let start = if want > max_start { max_start } else { want }
+    for k in 0..inner.h {
+        let idx = start + k
+        if idx >= lines.len() { break }
+        let r = inner.row(k)
+        let line = lines[idx].clone()
+        let st = if idx == app.cheat_cursor {
+            theme.current_line()
+        } else if line == "NORMAL" || line == "DASHBOARD" || line == "CMDLINE" {
+            theme.border().patch(batatui.Style { add: batatui.BOLD })
+        } else {
+            theme.base()
+        }
+        frame.buffer.paint(r, st)
+        let _ = frame.buffer.write(r, " ${line}", st)
     }
 }
 
@@ -2367,5 +2444,85 @@ test "horizontal wheel scrolls only the pane under the pointer" {
     App.handle_mouse(mut app, 66, right.x + 2, right.y + 2, false)
     let st_r3 = app.views.get_cloned(1) ?? ViewState.new()
     assert st_r3.scroll_x == 0
+}
+
+test "cheatsheet opens from cmdline alias, scrolls and closes with Esc" {
+    let app = App {
+        editor: Editor.start()
+        dash: Dashboard.new([])
+        quit: false
+    }
+    app.editor.has_file = true
+    app.editor.overlay = .None
+    app.editor.buffer = Buffer.from_text(.Some("x.txt"), "uno")
+    provide { std.sys.Env.Test, std.sys.SystemFs, std.sys.Stdio.Capture, std.sys.Process.Test, std.os.Libc } {
+        app.editor.message = "E: stale cmd"
+        app.diags = [Diagnostic { range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 0, character: 1 } }, severity: 1, message: "stale diag" }]
+        app.cmdline = "cs"
+        App.run_cmdline(mut app)
+        assert app.editor.overlay is .Cheatsheet
+        assert app.cheat_cursor == 0
+        assert app.editor.message == ""
+        let area = batatui.rect(0, 0, 80, 24)
+        let f = batatui.Terminal {}.frame(area)
+        draw_app(mut f, mut app)
+        let plain = f.buffer.plain()
+        assert plain.contains("Cheatsheet")
+        assert plain.contains("Esc to exit cheatsheet")
+        assert !plain.contains("stale")
+        assert plain.contains("NORMAL")
+        assert plain.contains("next word")
+        // cursor starts on NORMAL header: wine current-line highlight wins
+        let header_found = false
+        for cell in f.buffer.cells {
+            if !header_found && cell.symbol == "N" {
+                assert cell.style.bg == theme.wine()
+                header_found = true
+            }
+        }
+        assert header_found
+        App.handle_key(mut app, "j")
+        assert app.cheat_cursor == 1
+        App.handle_key(mut app, "\x1b[B")
+        assert app.cheat_cursor == 2
+        App.handle_key(mut app, "k")
+        assert app.cheat_cursor == 1
+        App.handle_key(mut app, "\x1b[A")
+        assert app.cheat_cursor == 0
+        App.handle_key(mut app, "k")
+        assert app.cheat_cursor == 0
+        // off the header row, section headers are bold wine
+        App.handle_key(mut app, "j")
+        let f2 = batatui.Terminal {}.frame(area)
+        draw_app(mut f2, mut app)
+        let header2 = false
+        for cell in f2.buffer.cells {
+            if !header2 && cell.symbol == "N" {
+                assert cell.style.fg == theme.wine()
+                assert (cell.style.add & batatui.BOLD) != 0u64
+                header2 = true
+            }
+        }
+        assert header2
+        // vertical wheel moves 3 lines per notch, released events ignored
+        App.handle_mouse(mut app, 65, 10, 5, false)
+        assert app.cheat_cursor == 4
+        App.handle_mouse(mut app, 65, 10, 5, true)
+        assert app.cheat_cursor == 4
+        App.handle_mouse(mut app, 64, 10, 5, false)
+        assert app.cheat_cursor == 1
+        App.handle_mouse(mut app, 64, 10, 5, false)
+        assert app.cheat_cursor == 0
+        App.handle_key(mut app, "\x1b")
+        assert app.editor.overlay is .None
+        // long form from dashboard returns to dashboard
+        app.editor.has_file = false
+        app.editor.overlay = .Dashboard
+        app.cmdline = "cheatsheet"
+        App.run_cmdline(mut app)
+        assert app.editor.overlay is .Cheatsheet
+        App.handle_key(mut app, "\x1b")
+        assert app.editor.overlay is .Dashboard
+    }
 }
 

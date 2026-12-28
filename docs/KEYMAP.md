@@ -95,7 +95,15 @@ cursors merge.
 | `:bd!` | force-delete buffer, discard changes |
 | `:bnext` `:bprev` | next / previous buffer |
 | `:nohlsearch` / `:noh` | turn search highlight off, keeping the pattern for `n`/`N` |
+| `:cheatsheet` / `:cs` | open the cheatsheet overlay (shortcut + cmdline list) |
 | `Esc` | cancel cmdline |
+
+## Cheatsheet (overlay)
+
+| Key | Command |
+|---|---|
+| `j` / `k` / `↓` / `↑` | move current line (wine highlight, as in files), list scrolls to follow |
+| `Esc` | close, back to editor/dashboard (hint on the bottom border) |
 
 ## Dashboard (overlay)
 
@@ -128,6 +136,7 @@ If cached buffers have unsaved changes, the dashboard shows a persistent line:
 | mouse wheel over a pane | scroll that pane (3 lines per notch) |
 | horizontal wheel / `Shift`+wheel over a pane | scroll that pane horizontally (3 columns per notch) |
 | drag a pane divider | resize the split at the divider, like `Ctrl-W +`/`-` on its ratio |
+| wheel over cheatsheet | move current line 3 lines down/up |
 
 ## Picker (overlay)
 
